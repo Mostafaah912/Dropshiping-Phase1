@@ -13,6 +13,7 @@ final class HCI_Products {
         add_action('admin_post_hci_next_step', array(__CLASS__, 'handle_next_step'));
         add_action('admin_post_hci_refresh_products', array(__CLASS__, 'handle_refresh_products'));
         add_action('wp_ajax_hci_remove_review_row', array(__CLASS__, 'ajax_remove_review_row'));
+        add_action('wp_ajax_hci_clean_description', array(__CLASS__, 'ajax_clean_description'));
     }
 
     public static function admin_menu(): void {
@@ -147,6 +148,7 @@ final class HCI_Products {
 
         self::render_pagination($paged, $total_pages);
         self::render_modal();
+        self::render_editor_dialog();
         self::render_grid_script($page_items, array_keys($tracked_ids));
 
         self::render_shell_end();
@@ -300,6 +302,56 @@ final class HCI_Products {
         <?php
     }
 
+    /** توضیح کوتاه: متن ذخیره‌شده (textarea مخفی)، پیش‌نمایش رندرشده و دکمه‌ی «ویرایش توضیح». */
+    private static function render_desc_field(string $value, string $id = '', string $class = ''): void {
+        $clean = HCI_UI::clean_html($value);
+        ?>
+        <div class="hci-desc">
+            <textarea<?php echo $id !== '' ? ' id="' . esc_attr($id) . '"' : ''; ?> class="hci-desc__source<?php echo $class !== '' ? ' ' . esc_attr($class) : ''; ?>" hidden aria-hidden="true" tabindex="-1"><?php echo esc_textarea($clean); ?></textarea>
+            <div class="hci-desc__preview" aria-label="پیش‌نمایش توضیح کوتاه"><?php echo $clean !== '' ? $clean : '<span class="hci-desc__empty">توضیحی نوشته نشده است</span>'; ?></div>
+            <button type="button" class="hci-btn hci-desc__edit"><?php echo HCI_UI::icon('edit'); ?>ویرایش توضیح</button>
+        </div>
+        <?php
+    }
+
+    /** پنجره‌ی ویرایش توضیح کوتاه (یکی در هر صفحه): زبانه‌های «دیداری» و «کد». */
+    private static function render_editor_dialog(): void {
+        ?>
+        <div class="hci-editor-overlay" id="hci-editor-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="hci-editor-title" data-ajax-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>" data-nonce="<?php echo esc_attr(wp_create_nonce('hci_clean_description')); ?>">
+            <div class="hci-editor">
+                <div class="hci-editor__head">
+                    <h2 id="hci-editor-title">ویرایش توضیح کوتاه</h2>
+                    <div class="hci-editor__tabs" role="tablist">
+                        <button type="button" role="tab" id="hci-editor-tab-visual" class="hci-tab hci-tab--active" aria-selected="true">دیداری</button>
+                        <button type="button" role="tab" id="hci-editor-tab-code" class="hci-tab" aria-selected="false">کد</button>
+                    </div>
+                </div>
+                <div class="hci-editor__body">
+                    <p class="hci-note hci-note--info hci-note--inline" id="hci-editor-notice" hidden role="status"></p>
+                    <div id="hci-editor-visual-wrap"><textarea id="hci-editor-visual" rows="10"></textarea></div>
+                    <textarea id="hci-editor-code" class="hci-editor__code" rows="12" dir="ltr" hidden aria-label="کد توضیح"></textarea>
+                    <div class="hci-note hci-note--warn hci-note--inline" id="hci-editor-warning" hidden role="status"></div>
+                </div>
+                <div class="hci-editor__foot">
+                    <button type="button" class="hci-btn hci-btn--primary" id="hci-editor-save">ذخیره</button>
+                    <button type="button" class="hci-btn" id="hci-editor-cancel">انصراف</button>
+                </div>
+            </div>
+        </div>
+        <?php
+    }
+
+    /** پاک‌سازی و حذف نام برند برای پنجره‌ی ویرایش (سمت سرور). */
+    public static function ajax_clean_description(): void {
+        if (!current_user_can(self::CAPABILITY)) {
+            wp_send_json_error(array('message' => 'Access denied.'), 403);
+        }
+        check_ajax_referer('hci_clean_description');
+        $html = isset($_POST['html']) ? (string) wp_unslash($_POST['html']) : '';
+        $filtered = HCI_Brand_Filter::filter(HCI_UI::clean_html($html));
+        wp_send_json_success(array('html' => $filtered['html'], 'removed' => $filtered['removed']));
+    }
+
     private static function render_card(array $item, bool $locked, string $badge_text = 'قبلاً ثبت شده'): void {
         $id = (int) ($item['source_product_id'] ?? 0);
         $image = $item['image_url'] ?? '';
@@ -358,7 +410,7 @@ final class HCI_Products {
                 <table class="form-table">
                     <tbody>
                         <tr><th>نام</th><td><input type="text" id="hci-modal-name" class="regular-text" style="width:100%"></td></tr>
-                        <tr><th>توضیح کوتاه</th><td><textarea id="hci-modal-desc" rows="4" dir="ltr" style="width:100%;text-align:left"></textarea></td></tr>
+                        <tr><th>توضیح کوتاه</th><td><?php self::render_desc_field('', 'hci-modal-desc', ''); ?></td></tr>
                         <tr><th>گالری تصاویر</th><td><div id="hci-modal-gallery"></div></td></tr>
                         <tr><th>سلسله دسته‌بندی</th><td id="hci-modal-categories"></td></tr>
                         <tr><th>قیمت محاسبه‌شده</th><td id="hci-modal-price"></td></tr>
@@ -441,7 +493,7 @@ final class HCI_Products {
         }
 
         // خط‌هایی از توضیح کوتاه که نام برند دارند همین‌جا حذف می‌شوند و در brand_removed می‌مانند (برای هشدار بازبینی).
-        $brand = HCI_Brand_Filter::filter((string) ($item['short_description'] ?? ''));
+        $brand = HCI_Brand_Filter::filter(HCI_UI::clean_html((string) ($item['short_description'] ?? '')));
 
         return array(
             'id' => $id,
@@ -709,6 +761,7 @@ final class HCI_Products {
 
                     document.getElementById('hci-modal-name').value = modalState.name;
                     document.getElementById('hci-modal-desc').value = modalState.short_description;
+                    if (typeof HciEditor !== 'undefined' && HciEditor.refresh) { HciEditor.refresh(document.getElementById('hci-modal-desc')); }
                     document.getElementById('hci-modal-categories').textContent = (product.category_names || []).join(' > ') || '-';
                     document.getElementById('hci-modal-price').textContent = (product.price !== null && product.price !== '' ? hciFaPrice(product.price) : '-') + ' (قیمت در هی‌مد؛ قیمت فروش در سایت شما در مرحله‌ی بازبینی محاسبه می‌شود)';
                     document.getElementById('hci-modal-stock').textContent = product.stock_status === 'instock' ? 'موجود' : 'ناموجود';
@@ -1003,7 +1056,7 @@ final class HCI_Products {
                     $is_blocked = in_array($status, array(HCI_DB::STATUS_QUEUED, HCI_DB::STATUS_PROCESSING), true);
                     $price_display = self::compute_price_display($entry);
                     // توضیح کوتاه برای نمایش: خط‌های دارای نام برند حذف و هشدار ساده برای کارمند.
-                    $brand_now = HCI_Brand_Filter::filter((string) ($entry['short_description'] ?? ''));
+                    $brand_now = HCI_Brand_Filter::filter(HCI_UI::clean_html((string) ($entry['short_description'] ?? '')));
                     $entry['short_description'] = $brand_now['html'];
                     $brand_lines = array_values(array_unique(array_merge(array_map('strval', (array) ($entry['brand_removed'] ?? array())), $brand_now['removed'])));
 
@@ -1031,7 +1084,7 @@ final class HCI_Products {
                             <?php echo esc_html($price_display['display']); ?>
                             <?php if ($price_display['is_range']) : ?><br><span style="font-size:10px;color:#5d5f70">(چند قیمتی — برای دیدن جزئیات، نشانگر را روی قیمت نگه دارید)</span><?php endif; ?>
                         </td>
-                        <td><textarea class="hci-review-desc" rows="2" dir="ltr" style="width:100%;text-align:left"><?php echo esc_textarea((string) ($entry['short_description'] ?? '')); ?></textarea>
+                        <td><?php self::render_desc_field((string) ($entry['short_description'] ?? ''), '', 'hci-review-desc'); ?>
                             <?php if ($brand_lines) : ?>
                                 <details class="hci-brand-note"><summary><?php echo HCI_UI::icon('warning'); ?>بخشی از توضیح حذف شد</summary>
                                     <ul><?php foreach ($brand_lines as $line) : ?><li><?php echo esc_html($line); ?></li><?php endforeach; ?></ul>
@@ -1058,6 +1111,7 @@ final class HCI_Products {
             </tbody>
         </table></div>
         <p><a href="<?php echo esc_url(admin_url('admin.php?page=heymode-client-importer-products')); ?>">بازگشت به محصولات</a></p>
+        <?php self::render_editor_dialog(); ?>
         </div>
         <script>
         (function () {

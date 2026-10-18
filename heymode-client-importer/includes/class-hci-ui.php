@@ -115,6 +115,52 @@ final class HCI_UI {
         return self::jalali_date($timestamp);
     }
 
+    // ------------------------------------------------------------------ پاک‌سازی HTML توضیح
+
+    private const DANGEROUS_TAGS = array('script', 'style', 'iframe', 'object', 'embed', 'link', 'meta', 'form', 'input', 'button', 'textarea', 'select', 'svg', 'math', 'base', 'frame', 'frameset', 'applet');
+
+    /**
+     * پاک‌سازی HTML توضیح کوتاه (قبل از ذخیره و هنگام نمایش): اول wp_kses_post وردپرس، بعد یک گذر دوم که
+     * تگ‌های خطرناک (script، iframe، …)، همه‌ی on-attribute‌ها، style و آدرس‌های javascript:/data: را حذف می‌کند.
+     */
+    public static function clean_html(string $html): string {
+        if (trim($html) === '') {
+            return '';
+        }
+        $html = function_exists('wp_kses_post') ? (string) wp_kses_post($html) : $html;
+        if (!class_exists('DOMDocument')) {
+            return strip_tags($html, '<p><br><strong><b><em><i><u><ul><ol><li><a><h1><h2><h3><h4><h5><h6><table><thead><tbody><tr><td><th><blockquote><img><span><div>');
+        }
+        $dom = new DOMDocument('1.0', 'UTF-8');
+        $previous = libxml_use_internal_errors(true);
+        $dom->loadHTML('<?xml encoding="UTF-8"><html><body><div id="hci-clean-root">' . $html . '</div></body></html>', LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        $root = $dom->getElementById('hci-clean-root');
+        if (!$root) {
+            return '';
+        }
+        foreach (self::DANGEROUS_TAGS as $tag) {
+            foreach (iterator_to_array($dom->getElementsByTagName($tag)) as $node) {
+                $node->parentNode->removeChild($node);
+            }
+        }
+        foreach (iterator_to_array($dom->getElementsByTagName('*')) as $el) {
+            foreach (iterator_to_array($el->attributes) as $attr) {
+                $name = strtolower($attr->name);
+                $value = strtolower((string) preg_replace('/[\s\x00-\x1f]+/', '', $attr->value));
+                if (strpos($name, 'on') === 0 || $name === 'style' || (in_array($name, array('href', 'src', 'xlink:href', 'action', 'formaction', 'data', 'poster'), true) && preg_match('/^(javascript|data|vbscript):/', $value))) {
+                    $el->removeAttribute($attr->name);
+                }
+            }
+        }
+        $out = '';
+        foreach (iterator_to_array($root->childNodes) as $child) {
+            $out .= $dom->saveHTML($child);
+        }
+        return trim($out);
+    }
+
     // ------------------------------------------------------------------ ظاهر
 
     public static function init(): void {
@@ -147,6 +193,13 @@ final class HCI_UI {
         }
         wp_enqueue_style('hci-admin', HCI_URL . 'assets/css/hci-admin.css', array(), HCI_VERSION);
         wp_enqueue_script('hci-admin', HCI_URL . 'assets/js/hci-admin.js', array(), HCI_VERSION, true);
+        // ویرایشگر توضیح کوتاه فقط روی صفحه‌های «محصولات» و «بازبینی» (با ویرایشگر داخلی وردپرس).
+        if (substr($hook, -strlen('heymode-client-importer-products')) === 'heymode-client-importer-products' || substr($hook, -strlen('heymode-client-importer-review')) === 'heymode-client-importer-review') {
+            if (function_exists('wp_enqueue_editor')) {
+                wp_enqueue_editor();
+            }
+            wp_enqueue_script('hci-editor', HCI_URL . 'assets/js/hci-editor.js', array(), HCI_VERSION, true);
+        }
     }
 
     // ------------------------------------------------------------------ آیکون

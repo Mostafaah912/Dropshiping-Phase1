@@ -90,7 +90,7 @@ test_section('مرحله ۵ — رندر همه‌ی صفحه‌ها و بررس
 
 const PL_FORBIDDEN = array(
     'Import', 'Draft', 'Cursor', 'Transient', 'UTC', 'API', 'Cron', 'WP-CLI', 'wp hci', 'Sync', 'Retry', 'SKU', 'Variation',
-    'hmp_price', 'final_price', 'README', 'Uncategorized', 'Action Scheduler', 'Rate Limit', 'Snapshot', 'wp_hci', 'cd /path', 'shell', 'Publish', 'Pending',
+    'hmp_price', 'final_price', 'README', 'HTML', 'Uncategorized', 'Action Scheduler', 'Rate Limit', 'Snapshot', 'wp_hci', 'cd /path', 'shell', 'Publish', 'Pending',
 );
 
 /** متنی که کاربر می‌بیند: متن عادی + title/placeholder/aria-label + رشته‌های فارسی داخل اسکریپت‌ها. */
@@ -197,7 +197,7 @@ pl_check_page('صفحه بازبینی و وارد کردن', $review);
 // ============================================================================
 test_section('مرحله ۶ — حالت‌های اتصال، قیمت‌گذاری، پاک‌سازی، بروزرسانی و محصولات');
 
-const PL_FORBIDDEN_FA = array('وب‌هوک', 'وبهوک', 'لحظه‌ای', 'کیف‌پول', 'کیف پول', 'کش', 'دیتابیس', 'منبع', 'حافظه موقت', 'حافظه‌ی موقت', 'API', 'فیزیکی');
+const PL_FORBIDDEN_FA = array('ویرایشگر کد', 'وب‌هوک', 'وبهوک', 'لحظه‌ای', 'کیف‌پول', 'کیف پول', 'کش', 'دیتابیس', 'منبع', 'حافظه موقت', 'حافظه‌ی موقت', 'API', 'فیزیکی');
 
 function pl_check_state(string $label, string $html): void {
     $text = pl_visible_text($html);

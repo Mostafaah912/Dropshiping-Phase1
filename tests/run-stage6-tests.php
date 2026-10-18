@@ -78,7 +78,7 @@ $expectActive = array('اتصال' => 'اتصال', 'قیمت‌گذاری' => '
 foreach ($pages as $label => $_) {
     $h = $htmls[$label];
     test_assert(strpos($h, 'dir="rtl"') !== false && strpos($h, 'class="wrap hci-app"') !== false && strpos($h, 'hci-appbar') !== false && strpos($h, 'تنظیمات هی‌مد') !== false && strpos($h, 'مدیریت یکپارچه افزونه') !== false, "[{$label}] لفاف hci-app راست‌به‌چپ و هدر «تنظیمات هی‌مد»");
-    test_assert(preg_match_all('/class="hci-tab[ "]/', $h) === 4 && strpos($h, 'tab=connection') !== false && strpos($h, 'tab=pricing') !== false && strpos($h, 'tab=reset') !== false && strpos($h, 'page=heymode-client-importer-sync') !== false, "[{$label}] چهار تب با لینک واقعی");
+    test_assert(preg_match_all('/<a [^>]*class="hci-tab[ "]/', $h) === 4 && strpos($h, 'tab=connection') !== false && strpos($h, 'tab=pricing') !== false && strpos($h, 'tab=reset') !== false && strpos($h, 'page=heymode-client-importer-sync') !== false, "[{$label}] چهار تب با لینک واقعی");
     $count = substr_count($h, 'aria-current="page"');
     if (isset($expectActive[$label])) {
         preg_match('#<a [^>]*aria-current="page"[^>]*>.*?</a>#su', $h, $m);

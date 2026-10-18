@@ -316,7 +316,8 @@ test_assert($GLOBALS['__test_enqueued'] === array(), 'روی صفحه‌های �
 foreach (array('toplevel_page_heymode-client-importer', 'هی‌مد_page_heymode-client-importer-products', 'toplevel_page_heymode-client-importer-sync', 'x_page_heymode-client-importer-review') as $hook) {
     $GLOBALS['__test_enqueued'] = array();
     HCI_UI::enqueue($hook);
-    test_assert(count($GLOBALS['__test_enqueued']) === 2 && $GLOBALS['__test_enqueued'][0][1] === 'hci-admin' && str_ends_with($GLOBALS['__test_enqueued'][0][2], 'assets/css/hci-admin.css'), "روی صفحه‌ی «{$hook}» یک CSS و یک JS مشترک بارگذاری می‌شود");
+    $expectedCount = strpos($hook, 'products') !== false || strpos($hook, 'review') !== false ? 3 : 2; // مرحله ۷: ویرایشگر توضیح فقط روی محصولات و بازبینی
+    test_assert(count($GLOBALS['__test_enqueued']) === $expectedCount && $GLOBALS['__test_enqueued'][0][1] === 'hci-admin' && str_ends_with($GLOBALS['__test_enqueued'][0][2], 'assets/css/hci-admin.css'), "روی صفحه‌ی «{$hook}» یک CSS و یک JS مشترک بارگذاری می‌شود");
 }
 $css = (string) file_get_contents(HCI_REPO_ROOT . '/assets/css/hci-admin.css');
 $js = (string) file_get_contents(HCI_REPO_ROOT . '/assets/js/hci-admin.js');

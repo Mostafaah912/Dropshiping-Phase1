@@ -201,7 +201,7 @@ final class HCI_Import {
 
         return array(
             'name' => sanitize_text_field((string) ($decoded['name'] ?? '')),
-            'short_description' => wp_kses_post((string) ($decoded['short_description'] ?? '')),
+            'short_description' => HCI_UI::clean_html((string) ($decoded['short_description'] ?? '')),
             'featured_image' => !empty($decoded['featured_image']) ? esc_url_raw((string) $decoded['featured_image']) : null,
             'images' => array_values(array_filter(array_map(
                 static fn ($u): string => esc_url_raw((string) $u),
@@ -623,7 +623,7 @@ final class HCI_Import {
             $product->set_status('draft');
             $product->set_name((string) ($payload['name'] ?? ''));
             // آخرین مرحله‌ی قبل از ذخیره: خط‌هایی از توضیح کوتاه که نام برند دارند حذف می‌شوند (حتی اگر کارمند خودش نوشته باشد).
-            $brand = HCI_Brand_Filter::filter((string) ($payload['short_description'] ?? ''));
+            $brand = HCI_Brand_Filter::filter(HCI_UI::clean_html((string) ($payload['short_description'] ?? '')));
             $product->set_short_description($brand['html']);
             $brand_removed = count($brand['removed']);
             if ($brand_removed > 0) {

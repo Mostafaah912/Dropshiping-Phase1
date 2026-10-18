@@ -125,7 +125,10 @@ test_assert(strpos($html2, '<button type="button" class="button" disabled>') ===
 // =============================================================================
 test_section('تست ۴ — textarea توضیح کوتاه چپ‌به‌راست است (مورد ۸)');
 
-test_assert(strpos($html2, 'class="hci-review-desc" rows="2" dir="ltr"') !== false, 'textarea توضیح کوتاه جدول بازبینی dir="ltr" دارد');
+// مرحله ۷: کد خام دیگر در جدول دیده نمی‌شود؛ جدول پیش‌نمایش رندرشده + textarea مخفیِ منبع دارد و «کد» فقط در پنجره‌ی ویرایش
+// (زبانه‌ی «کد») نشان داده می‌شود که همچنان dir="ltr" دارد.
+test_assert(preg_match('#<textarea class="hci-desc__source hci-review-desc" hidden#', $html2) === 1 && strpos($html2, 'class="hci-desc__preview"') !== false, 'جدول بازبینی: textarea منبع مخفی و پیش‌نمایش رندرشده (کد خام دیده نمی‌شود)');
+test_assert(strpos($html2, 'id="hci-editor-code" class="hci-editor__code" rows="12" dir="ltr"') !== false, 'زبانه‌ی «کد» پنجره‌ی ویرایش dir="ltr" دارد تا تگ‌ها درست دیده شوند');
 
 $modalReflection = new ReflectionClass('HCI_Products');
 $modalMethod = $modalReflection->getMethod('render_modal');
@@ -133,7 +136,7 @@ $modalMethod->setAccessible(true);
 ob_start();
 $modalMethod->invoke(null);
 $modalHtml = ob_get_clean();
-test_assert(strpos($modalHtml, 'id="hci-modal-desc" rows="4" dir="ltr"') !== false, 'textarea توضیح کوتاه مودال «بفروشش» هم dir="ltr" دارد');
+test_assert(strpos($modalHtml, 'id="hci-modal-desc" class="hci-desc__source" hidden') !== false && strpos($modalHtml, 'hci-desc__edit') !== false, 'مودال «بفروشش» هم همان الگو را دارد: منبع مخفی (همان id قبلی) + پیش‌نمایش + دکمه‌ی ویرایش');
 
 echo "\n=== جمع‌بندی چرخه انتخاب/بازبینی ===\n";
 echo "PASS: {$GLOBALS['__test_passes']}\n";

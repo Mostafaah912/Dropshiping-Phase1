@@ -52,6 +52,7 @@ $simpleItem = array(
 // =============================================================================
 // تست ۱ — Badge «متغیر» روی کارت گرید
 // =============================================================================
+// (مرحله ۵: عددهای صفحه به رقم فارسی و جداکننده‌ی «٬» تغییر کرد؛ فقط قالب نمایش عوض شده، مقدارها همان است.)
 test_section('تست ۱ — render_card(): Badge «متغیر» فقط برای variable ظاهر می‌شود');
 
 ob_start();
@@ -120,18 +121,18 @@ test_evidence('compute_price_display() برای محصول variable', $variableP
 test_evidence('compute_price_display() برای محصول simple', $simplePriceDisplay);
 
 test_assert($variablePriceDisplay['is_range'] === true, 'برای variable با قیمت‌های متفاوت، is_range=true است');
-test_assert($variablePriceDisplay['display'] === '250,000 – 300,000', 'بازه قیمت دقیقاً کمترین تا بیشترین قیمت (فرمول‌شده) را نشان می‌دهد');
+test_assert($variablePriceDisplay['display'] === '۲۵۰٬۰۰۰ – ۳۰۰٬۰۰۰', 'بازه قیمت دقیقاً کمترین تا بیشترین قیمت (فرمول‌شده) را نشان می‌دهد');
 test_assert(
-    str_contains($variablePriceDisplay['title'], 'رنگ: مشکی') && str_contains($variablePriceDisplay['title'], '250,000')
-    && str_contains($variablePriceDisplay['title'], 'رنگ: قرمز') && str_contains($variablePriceDisplay['title'], '300,000'),
+    str_contains($variablePriceDisplay['title'], 'رنگ: مشکی') && str_contains($variablePriceDisplay['title'], '۲۵۰٬۰۰۰')
+    && str_contains($variablePriceDisplay['title'], 'رنگ: قرمز') && str_contains($variablePriceDisplay['title'], '۳۰۰٬۰۰۰'),
     'Tooltip (title) شامل ترکیب attributes و قیمت هر Variation به‌طور جداگانه است'
 );
 
 test_assert($simplePriceDisplay['is_range'] === false && $simplePriceDisplay['title'] === '', 'برای simple، is_range=false و بدون Tooltip است (رفتار قبلی دست‌نخورده)');
-test_assert($simplePriceDisplay['display'] === '90,000', 'قیمت simple همان یک عدد ساده فرمول‌شده است');
+test_assert($simplePriceDisplay['display'] === '۹۰٬۰۰۰', 'قیمت simple همان یک عدد ساده فرمول‌شده است');
 
 test_assert($samePriceDisplay['is_range'] === false, 'وقتی همه Variationها قیمت یکسان دارند، is_range=false (یک عدد ساده نمایش داده می‌شود نه بازه بی‌فایده)');
-test_assert($samePriceDisplay['display'] === '100,000', 'در حالت هم‌قیمت، فقط همان یک عدد نشان داده می‌شود');
+test_assert($samePriceDisplay['display'] === '۱۰۰٬۰۰۰', 'در حالت هم‌قیمت، فقط همان یک عدد نشان داده می‌شود');
 
 // =============================================================================
 // تست ۴ — بازتولید دقیق گزارش کاربر: قیمت هست، attributes/stock نیست.

@@ -53,12 +53,13 @@ final class HCI_Admin {
         add_action('admin_post_hci_recheck_connection', array(__CLASS__, 'handle_recheck_connection'));
         add_action('admin_post_hci_save_pricing', array(__CLASS__, 'handle_save_pricing'));
         add_action('admin_post_hci_reset_data', array(__CLASS__, 'handle_reset_data'));
+        add_action('admin_post_hci_delete_imported', array(__CLASS__, 'handle_delete_imported'));
     }
 
     public static function admin_menu(): void {
         add_menu_page(
-            'HeyMode Import',
-            'HeyMode Import',
+            'هی‌مد — وارد کردن محصول',
+            'هی‌مد',
             self::CAPABILITY,
             'heymode-client-importer',
             array(__CLASS__, 'render_page'),
@@ -67,71 +68,70 @@ final class HCI_Admin {
         );
     }
 
+    private const TABS = array('connection' => 'اتصال', 'pricing' => 'قیمت‌گذاری', 'reset' => 'پاک‌سازی');
+
     public static function render_page(): void {
         if (!current_user_can(self::CAPABILITY)) {
             wp_die(esc_html__('Access denied.', 'heymode-client-importer'));
         }
 
         $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'connection';
-        if (!in_array($tab, array('connection', 'pricing', 'reset'), true)) {
+        if (!isset(self::TABS[$tab])) {
             $tab = 'connection';
         }
 
         $base_url = admin_url('admin.php?page=heymode-client-importer');
         $notice = isset($_GET['hci_notice']) ? sanitize_key(wp_unslash($_GET['hci_notice'])) : '';
-        ?>
-        <div class="wrap">
-            <h1>HeyMode Client Importer — v<?php echo esc_html(HCI_VERSION); ?></h1>
 
-            <?php self::render_cleanup_notice(); ?>
-            <?php if ($notice === 'connection_checked') : ?>
-                <div class="notice notice-info is-dismissible"><p>اتصال دوباره بررسی شد.</p></div>
-            <?php elseif ($notice === 'pricing_saved') : ?>
-                <div class="notice notice-success is-dismissible"><p>تنظیمات قیمت‌گذاری ذخیره شد.</p></div>
-            <?php elseif ($notice === 'data_reset') :
-                $reset_result = get_transient('hci_reset_result_' . get_current_user_id());
-                delete_transient('hci_reset_result_' . get_current_user_id());
-                $reset_result = is_array($reset_result) ? $reset_result : array();
-                ?>
-                <div class="notice notice-success is-dismissible"><p><?php echo esc_html(self::describe_reset_result($reset_result)); ?></p></div>
-                <script>
-                (function () {
-                    // ریست سمت سرور کامل شد؛ انتخاب‌های محلی مرورگر (localStorage
-                    // صفحه محصولات) هم پاک می‌شود تا چک‌باکس‌های قدیمی/کش‌شده
-                    // دوباره تیک‌خورده دیده نشوند.
-                    try { localStorage.removeItem('hci_selection_v1_' + <?php echo (int) get_current_user_id(); ?>); } catch (e) {}
-                })();
-                </script>
-            <?php elseif ($notice === 'delete_confirm_mismatch') : ?>
-                <div class="notice notice-error is-dismissible"><p>کلمه تأیید را درست ننوشتید، برای همین هیچ‌چیزی پاک نشد. دوباره تلاش کنید.</p></div>
-            <?php endif; ?>
+        HCI_UI::page_open('هی‌مد — وارد کردن محصول');
+        self::render_cleanup_notice();
+        self::render_notice($notice);
+        HCI_UI::tabs(self::TABS, $tab, $base_url);
 
-            <h2 class="nav-tab-wrapper">
-                <a href="<?php echo esc_url(add_query_arg('tab', 'connection', $base_url)); ?>" class="nav-tab <?php echo $tab === 'connection' ? 'nav-tab-active' : ''; ?>">اتصال</a>
-                <a href="<?php echo esc_url(add_query_arg('tab', 'pricing', $base_url)); ?>" class="nav-tab <?php echo $tab === 'pricing' ? 'nav-tab-active' : ''; ?>">قیمت‌گذاری</a>
-                <a href="<?php echo esc_url(add_query_arg('tab', 'reset', $base_url)); ?>" class="nav-tab <?php echo $tab === 'reset' ? 'nav-tab-active' : ''; ?>">پاک کردن اطلاعات</a>
-            </h2>
+        if ($tab === 'pricing') {
+            self::render_pricing_tab();
+        } elseif ($tab === 'reset') {
+            self::render_reset_tab();
+        } else {
+            self::render_connection_tab();
+        }
+        HCI_UI::page_close();
+    }
 
-            <div style="max-width:900px;margin-top:20px">
-                <?php
-                if ($tab === 'pricing') {
-                    self::render_pricing_tab();
-                } elseif ($tab === 'reset') {
-                    self::render_reset_tab();
-                } else {
-                    self::render_connection_tab();
-                }
-                ?>
-            </div>
-        </div>
-        <?php
+    private static function render_notice(string $notice): void {
+        if ($notice === 'connection_checked') {
+            echo '<div class="hci-note hci-note--info" role="status">اتصال دوباره بررسی شد.</div>';
+        } elseif ($notice === 'pricing_saved') {
+            echo '<div class="hci-note hci-note--ok" role="status">تنظیمات ذخیره شد.</div>';
+        } elseif ($notice === 'pricing_invalid') {
+            $form = get_transient('hci_pricing_form_' . get_current_user_id());
+            $errors = is_array($form) ? (array) ($form['errors'] ?? array()) : array();
+            echo '<div class="hci-note hci-note--error" role="alert"><strong>تنظیمات ذخیره نشد.</strong><ul>';
+            foreach ($errors as $error) {
+                echo '<li>' . esc_html((string) $error) . '</li>';
+            }
+            echo '</ul></div>';
+        } elseif ($notice === 'data_reset') {
+            $reset_result = get_transient('hci_reset_result_' . get_current_user_id());
+            delete_transient('hci_reset_result_' . get_current_user_id());
+            $reset_result = is_array($reset_result) ? $reset_result : array();
+            echo '<div class="hci-note hci-note--ok" role="status">' . esc_html(self::describe_reset_result($reset_result)) . '</div>';
+            // انتخاب‌های محلی مرورگر (صفحه محصولات) هم پاک می‌شود تا چک‌باکس‌های قدیمی دوباره تیک‌خورده دیده نشوند.
+            echo '<script>try { localStorage.removeItem("hci_selection_v1_' . (int) get_current_user_id() . '"); } catch (e) {}</script>';
+        } elseif ($notice === 'imported_deleted') {
+            $result = get_transient('hci_reset_result_' . get_current_user_id());
+            delete_transient('hci_reset_result_' . get_current_user_id());
+            echo '<div class="hci-note hci-note--ok" role="status">' . esc_html(self::describe_delete_result(is_array($result) ? $result : array())) . '</div>';
+        } elseif ($notice === 'delete_confirm_mismatch') {
+            echo '<div class="hci-note hci-note--error" role="alert">کلمه‌ی «' . esc_html(self::DELETE_CONFIRM_WORD) . '» را درست ننوشتید، برای همین هیچ محصولی پاک نشد.</div>';
+        }
     }
 
     /** پیام یک‌بارمصرف مهاجرت محصولات ناقص قبلی (فقط یک‌بار نشان داده می‌شود). */
     public static function render_cleanup_notice(): void {
         $message = HCI_Import::pop_cleanup_notice();
         if ($message !== null) {
-            echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html($message) . '</p></div>';
+            echo '<div class="hci-note hci-note--warn" role="status">' . esc_html($message) . '</div>';
         }
     }
 
@@ -140,110 +140,100 @@ final class HCI_Admin {
         HCI_Connection::refresh_on_page_open();
         $info = HCI_Connection::describe();
         ?>
-        <h2>اتصال به هی‌مد</h2>
-        <div style="max-width:560px;background:#fff;border:1px solid #dcdcde;border-radius:4px;padding:20px;margin:16px 0">
-            <p style="margin:0;font-size:18px;font-weight:700;color:<?php echo $info['ok'] ? '#008a20' : '#b32d2e'; ?>">
-                <?php echo $info['ok'] ? '✓ ' : '✕ '; ?><?php echo esc_html($info['headline']); ?>
+        <section class="hci-panel" aria-labelledby="hci-conn-title">
+            <h2 id="hci-conn-title">اتصال به هی‌مد</h2>
+            <p class="hci-note <?php echo $info['ok'] ? 'hci-note--ok' : 'hci-note--error'; ?>" style="margin:0 0 12px">
+                <strong><?php echo $info['ok'] ? '✓ ' : '✕ '; ?><?php echo esc_html($info['headline']); ?></strong>
+                <?php if ($info['reason'] !== '') : ?>
+                    <br><?php echo esc_html($info['reason']); ?>
+                <?php endif; ?>
             </p>
-            <?php if ($info['reason'] !== '') : ?>
-                <p style="margin:10px 0 0;color:#50575e"><?php echo esc_html($info['reason']); ?></p>
-            <?php endif; ?>
-        </div>
-        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-            <input type="hidden" name="action" value="hci_recheck_connection">
-            <?php wp_nonce_field('hci_recheck_connection'); ?>
-            <button type="submit" class="button button-primary">بررسی دوباره</button>
-        </form>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="hci_recheck_connection">
+                <?php wp_nonce_field('hci_recheck_connection'); ?>
+                <button type="submit" class="button button-primary">بررسی دوباره</button>
+            </form>
+        </section>
         <?php
     }
 
+    /** مقدار عددی را برای نمایش داخل کادر ورودی می‌نویسد (مثلاً «5000» یا «7.5»). */
+    private static function input_number(float $value): string {
+        return rtrim(rtrim(number_format($value, 2, '.', ''), '0'), '.');
+    }
+
     private static function render_pricing_tab(): void {
-        $fixed_amount = HCI_Pricing::get_fixed_amount();
-        $percent = HCI_Pricing::get_percent();
-        $default_status = HCI_Pricing::get_default_post_status();
+        $form = get_transient('hci_pricing_form_' . get_current_user_id());
+        $form = is_array($form) && !empty($form['errors']) && isset($_GET['hci_notice']) && sanitize_key(wp_unslash($_GET['hci_notice'])) === 'pricing_invalid' ? $form : null;
+        $fixed_text = $form ? (string) ($form['raw']['fixed_amount'] ?? '') : self::input_number(HCI_Pricing::get_fixed_amount());
+        $percent_text = $form ? (string) ($form['raw']['percent'] ?? '') : self::input_number(HCI_Pricing::get_percent());
+        $default_status = $form ? (string) ($form['raw']['default_status'] ?? 'draft') : HCI_Pricing::get_default_post_status();
+
+        $sample = 100000;
+        $calc = HCI_Pricing::explain((float) $sample, (float) (HCI_UI::parse_number($fixed_text) ?? 0), (float) (HCI_UI::parse_number($percent_text) ?? 0));
+        $percent_shown = HCI_UI::number(HCI_UI::parse_number($percent_text) ?? 0, 0);
         ?>
-        <h2>فرمول قیمت‌گذاری</h2>
-        <p>فرمول: <code>final_price = (hmp_price + مبلغ_ثابت) × (1 + درصد / 100)</code></p>
-        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+        <p class="hci-lead">قیمت فروش محصولات در سایت شما چطور حساب شود؟</p>
+        <p class="hci-formula">قیمت فروش = (قیمت هی‌مد + مبلغ اضافه) و بعد درصد سود روی آن</p>
+
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="hci-panel" novalidate>
             <input type="hidden" name="action" value="hci_save_pricing">
             <?php wp_nonce_field('hci_save_pricing'); ?>
-            <table class="form-table">
-                <tbody>
-                    <tr>
-                        <th><label for="hci_fixed_amount">مبلغ ثابت (تومان)</label></th>
-                        <td><input type="number" step="any" id="hci_fixed_amount" name="fixed_amount" class="regular-text" value="<?php echo esc_attr((string) $fixed_amount); ?>"></td>
-                    </tr>
-                    <tr>
-                        <th><label for="hci_percent">درصد افزایش (%)</label></th>
-                        <td><input type="number" step="any" id="hci_percent" name="percent" class="regular-text" value="<?php echo esc_attr((string) $percent); ?>"></td>
-                    </tr>
-                    <tr>
-                        <th><label for="hci_default_status">وضعیت پیش‌فرض بعد از Import</label></th>
-                        <td>
-                            <select id="hci_default_status" name="default_status">
-                                <option value="draft" <?php selected($default_status, 'draft'); ?>>Draft</option>
-                                <option value="publish" <?php selected($default_status, 'publish'); ?>>Publish</option>
-                            </select>
-                        </td>
-                    </tr>
-                    <tr>
-                        <th><label for="hci_apply_categories">دسته‌بندی‌های هی‌مد</label></th>
-                        <td>
-                            <label>
-                                <input type="checkbox" id="hci_apply_categories" name="apply_categories" value="1" <?php checked(HCI_Import::should_apply_categories()); ?>>
-                                دسته‌بندی‌های هی‌مد در سایت من ساخته و اعمال شود
-                            </label>
-                            <p style="color:#787c82;margin-top:4px">پیش‌فرض: بله. اگر خاموش کنید، هیچ دسته‌ای ساخته/اعمال نمی‌شود و محصولات Import‌شده دسته پیش‌فرض ووکامرس (Uncategorized) را می‌گیرند.</p>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
 
-            <h3>پیش‌نمایش زنده</h3>
-            <table class="form-table">
-                <tbody>
-                    <tr>
-                        <th><label for="hci_sample_price">قیمت پایه نمونه (hmp_price)</label></th>
-                        <td><input type="number" step="any" id="hci_sample_price" value="100000" class="regular-text"></td>
-                    </tr>
-                    <tr>
-                        <th>قیمت نهایی</th>
-                        <td><strong id="hci_preview_result">-</strong></td>
-                    </tr>
-                </tbody>
-            </table>
+            <div class="hci-field">
+                <label for="hci_fixed_amount">مبلغ اضافه (تومان)</label>
+                <input type="text" inputmode="decimal" id="hci_fixed_amount" name="fixed_amount" value="<?php echo esc_attr($fixed_text); ?>" aria-describedby="hci_fixed_help" autocomplete="off">
+                <p class="hci-help" id="hci_fixed_help">هزینه‌ای که به قیمت هر محصول اضافه می‌شود، مثلاً هزینه‌ی بسته‌بندی. اگر نمی‌خواهید، ۰ بنویسید.</p>
+            </div>
 
-            <p><button type="submit" class="button button-primary">ذخیره تنظیمات قیمت‌گذاری</button></p>
+            <div class="hci-field">
+                <label for="hci_percent">درصد سود</label>
+                <input type="text" inputmode="decimal" id="hci_percent" name="percent" value="<?php echo esc_attr($percent_text); ?>" aria-describedby="hci_percent_help" autocomplete="off">
+                <p class="hci-help" id="hci_percent_help">این درصد روی قیمت (بعد از اضافه شدن مبلغ اضافه) حساب می‌شود. مثلاً ۱۰ یعنی ده درصد.</p>
+            </div>
+
+            <div class="hci-field">
+                <label for="hci_default_status">وضعیت محصول بعد از وارد شدن</label>
+                <select id="hci_default_status" name="default_status" aria-describedby="hci_status_help">
+                    <option value="draft" <?php selected($default_status, 'draft'); ?>>پیش‌نویس (نمایش داده نمی‌شود تا خودتان منتشر کنید)</option>
+                    <option value="publish" <?php selected($default_status, 'publish'); ?>>منتشر شده (فوراً در فروشگاه دیده می‌شود)</option>
+                </select>
+                <p class="hci-help" id="hci_status_help">محصولی که ناقص وارد شود، در هر حالت منتشر نمی‌شود.</p>
+            </div>
+
+            <div class="hci-field">
+                <label class="hci-check" for="hci_apply_categories">
+                    <input type="checkbox" id="hci_apply_categories" name="apply_categories" value="1" aria-describedby="hci_cat_help" <?php checked(HCI_Import::should_apply_categories()); ?>>
+                    <span>دسته‌بندی‌های هی‌مد در فروشگاه من ساخته شود</span>
+                </label>
+                <p class="hci-help" id="hci_cat_help">اگر خاموش باشد، محصولات در دسته‌ی «دسته‌بندی نشده» قرار می‌گیرند.</p>
+            </div>
+
+            <button type="submit" class="button button-primary">ذخیره تنظیمات</button>
         </form>
 
-        <script>
-        (function () {
-            const fixedInput = document.getElementById('hci_fixed_amount');
-            const percentInput = document.getElementById('hci_percent');
-            const sampleInput = document.getElementById('hci_sample_price');
-            const result = document.getElementById('hci_preview_result');
-
-            function recalc() {
-                const fixed = parseFloat(fixedInput.value) || 0;
-                const percent = parseFloat(percentInput.value) || 0;
-                const sample = parseFloat(sampleInput.value) || 0;
-                const finalPrice = (sample + fixed) * (1 + (percent / 100));
-                result.textContent = finalPrice.toLocaleString('fa-IR', { maximumFractionDigits: 2 });
-            }
-
-            [fixedInput, percentInput, sampleInput].forEach(function (el) {
-                el.addEventListener('input', recalc);
-            });
-            recalc();
-        })();
-        </script>
+        <section class="hci-panel hci-preview" aria-labelledby="hci-preview-title">
+            <h2 id="hci-preview-title">ببینید قیمت چطور می‌شود</h2>
+            <div class="hci-field">
+                <label for="hci_sample_price">اگر قیمت محصول در هی‌مد این‌قدر باشد (تومان)</label>
+                <input type="text" inputmode="decimal" id="hci_sample_price" value="<?php echo esc_attr((string) $sample); ?>" autocomplete="off">
+            </div>
+            <p class="hci-help" style="margin:0">قیمت فروش در سایت شما:</p>
+            <p class="hci-preview__result" id="hci_preview_result" aria-live="polite"><?php echo esc_html(HCI_UI::number($calc['final']) . ' تومان'); ?></p>
+            <ol class="hci-steps" id="hci_preview_steps" style="list-style:none">
+                <li><?php echo esc_html(HCI_UI::number($calc['base']) . ' + ' . HCI_UI::number($calc['fixed']) . ' = ' . HCI_UI::number($calc['subtotal']) . ' تومان'); ?></li>
+                <li><?php echo esc_html($percent_shown . '٪ سود روی ' . HCI_UI::number($calc['subtotal']) . ' = ' . HCI_UI::number($calc['profit']) . ' تومان'); ?></li>
+                <li><?php echo esc_html(HCI_UI::number($calc['subtotal']) . ' + ' . HCI_UI::number($calc['profit']) . ' = ' . HCI_UI::number($calc['final']) . ' تومان'); ?></li>
+            </ol>
+            <p class="hci-help">قیمت به نزدیک‌ترین تومان گرد می‌شود.</p>
+        </section>
         <?php
     }
 
     private const DELETE_CONFIRM_WORD = 'حذف';
 
     public static function describe_reset_result(array $r): string {
-        $n = static fn ($v): string => HCI_Sync::to_persian_digits((string) (int) $v);
+        $n = static fn ($v): string => HCI_UI::number((int) $v);
         $rows = (int) ($r['rows_cleared'] ?? 0);
         $queued = (int) ($r['queue_cleared'] ?? 0);
         $parts = array();
@@ -261,45 +251,59 @@ final class HCI_Admin {
         return implode(' ', $parts);
     }
 
-    private static function render_reset_tab(): void {
-        ?>
-        <h2>پاک کردن اطلاعات ثبت‌شده در این پلاگین</h2>
-        <p>با این کار، فهرست محصولاتی که این پلاگین برای وارد‌کردن و بروزرسانی ثبت کرده پاک می‌شود، همین‌طور انتخاب‌های نیمه‌کاره و محصولاتی که در انتظار وارد شدن بودند.</p>
-        <p>این کار <strong>خودِ محصولاتی که قبلاً در فروشگاه شما ساخته شده‌اند را حذف نمی‌کند.</strong> فقط یعنی پلاگین دیگر آن‌ها را «قبلاً وارد‌شده» نمی‌شناسد و ممکن است دوباره قابل وارد‌کردن باشند. تنظیمات اتصال و قیمت‌گذاری شما هم دست‌نخورده می‌ماند.</p>
-
-        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" id="hci-reset-form"
-            onsubmit="return hciConfirmReset();">
-            <input type="hidden" name="action" value="hci_reset_data">
-            <?php wp_nonce_field('hci_reset_data'); ?>
-
-            <div style="border:1px solid #d63638;border-radius:4px;padding:12px;margin:16px 0;max-width:640px">
-                <label>
-                    <input type="checkbox" id="hci-delete-products-checkbox" name="delete_products" value="1">
-                    <strong>علاوه بر این، خود محصولاتی را هم که این پلاگین از هی‌مد وارد کرده (و تصاویرشان) حذف کن</strong>
-                </label>
-                <p style="margin:6px 0 0;color:#b32d2e"><strong>این کار قابل بازگشت نیست و آن محصولات کاملاً از فروشگاه شما حذف می‌شوند.</strong> محصولات دیگر فروشگاه شما هرگز حذف نمی‌شوند.</p>
-                <p style="margin:10px 0 0">
-                    <label for="hci-delete-confirm-text">برای تایید، کلمه «<strong><?php echo esc_html(self::DELETE_CONFIRM_WORD); ?></strong>» را در کادر زیر بنویسید.</label><br>
-                    <input type="text" id="hci-delete-confirm-text" name="delete_confirm_text" class="regular-text" autocomplete="off">
-                </p>
-            </div>
-
-            <button type="submit" class="button button-secondary" style="color:#a00;border-color:#a00">پاک کردن اطلاعات</button>
-        </form>
-        <script>
-        function hciConfirmReset() {
-            const deleteChecked = document.getElementById('hci-delete-products-checkbox').checked;
-            if (deleteChecked) {
-                const confirmText = document.getElementById('hci-delete-confirm-text').value.trim();
-                if (confirmText !== <?php echo wp_json_encode(self::DELETE_CONFIRM_WORD); ?>) {
-                    alert('برای حذف محصولات، کلمه تأیید را دقیقاً همان‌طور که نوشته شده در کادر بنویسید.');
-                    return false;
-                }
-                return confirm('مطمئن هستید؟ محصولات وارد‌شده از هی‌مد برای همیشه از فروشگاه شما حذف می‌شوند و بازگشتی ندارد.');
-            }
-            return confirm('مطمئن هستید؟ فهرست محصولات ثبت‌شده در این پلاگین پاک می‌شود.');
+    public static function describe_delete_result(array $r): string {
+        $products = (int) ($r['deleted_products'] ?? 0);
+        if ($products === 0) {
+            return 'محصولی از هی‌مد در فروشگاه شما نبود که پاک شود.';
         }
-        </script>
+        $text = HCI_UI::number($products) . ' محصول';
+        $images = (int) ($r['deleted_images'] ?? 0);
+        if ($images > 0) {
+            $text .= ' و ' . HCI_UI::number($images) . ' عکس';
+        }
+        return $text . ' پاک شد.';
+    }
+
+    private static function render_reset_tab(): void {
+        $count = self::count_plugin_created_products();
+        ?>
+        <p class="hci-lead">اینجا می‌توانید اطلاعات هی‌مد را پاک کنید. دو کار کاملاً جدا هست؛ هرکدام دکمه‌ی خودش را دارد.</p>
+
+        <section class="hci-panel" aria-labelledby="hci-reset-title">
+            <h2 id="hci-reset-title">شروع دوباره (بی‌خطر)</h2>
+            <p><strong>چه چیزی پاک می‌شود:</strong></p>
+            <ul style="list-style:disc;margin:0 22px 10px 0">
+                <li>فهرستی که هی‌مد از محصولات واردشده نگه داشته</li>
+                <li>انتخاب‌های نیمه‌کاره‌ی شما و محصولاتی که در صف وارد شدن بودند</li>
+                <li>فهرست ذخیره‌شده‌ی محصولات هی‌مد (دوباره از هی‌مد گرفته می‌شود)</li>
+            </ul>
+            <p><strong>چه چیزی دست نمی‌خورد:</strong> همه‌ی محصولات فعلی فروشگاه شما، و تنظیمات اتصال و قیمت‌گذاری.</p>
+            <p><strong>نتیجه‌اش:</strong> بعد از این، هی‌مد دیگر محصولات قبلی را «واردشده از هی‌مد» نمی‌شناسد؛ برای همین قیمت و موجودی آن‌ها خودکار بروزرسانی نمی‌شود. اگر همان محصول را دوباره وارد کنید و کدش در فروشگاه شما باشد، هی‌مد اجازه نمی‌دهد دوباره ساخته شود؛ محصولاتِ بدون کد ممکن است دوباره ساخته شوند.</p>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" onsubmit="return confirm('فهرست محصولات واردشده و صف وارد کردن پاک شود؟ محصولات فروشگاه شما دست نمی‌خورد.');">
+                <input type="hidden" name="action" value="hci_reset_data">
+                <?php wp_nonce_field('hci_reset_data'); ?>
+                <button type="submit" class="button">شروع دوباره</button>
+            </form>
+        </section>
+
+        <section class="hci-panel hci-panel--danger" aria-labelledby="hci-delete-title">
+            <h2 id="hci-delete-title">حذف محصولاتی که از هی‌مد وارد شده‌اند</h2>
+            <p class="hci-lead" style="color:inherit"><strong>
+                <?php echo $count > 0
+                    ? 'در حال حاضر ' . esc_html(HCI_UI::number($count)) . ' محصول از هی‌مد در فروشگاه شما هست.'
+                    : 'در حال حاضر محصولی از هی‌مد در فروشگاه شما نیست.'; ?>
+            </strong></p>
+            <p>این محصولات همراه با عکس‌هایشان برای همیشه پاک می‌شوند و برگشت ندارد. محصولات دیگر فروشگاه شما دست نمی‌خورد.</p>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                <input type="hidden" name="action" value="hci_delete_imported">
+                <?php wp_nonce_field('hci_delete_imported'); ?>
+                <div class="hci-field">
+                    <label for="hci-delete-confirm-text">برای تأیید، کلمه‌ی «<?php echo esc_html(self::DELETE_CONFIRM_WORD); ?>» را بنویسید</label>
+                    <input type="text" id="hci-delete-confirm-text" name="delete_confirm_text" data-word="<?php echo esc_attr(self::DELETE_CONFIRM_WORD); ?>" autocomplete="off">
+                </div>
+                <button type="submit" id="hci-delete-submit" class="button hci-btn-danger" disabled<?php echo $count === 0 ? ' data-empty="1"' : ''; ?>>حذف برای همیشه</button>
+            </form>
+        </section>
         <?php
     }
 
@@ -362,80 +366,106 @@ final class HCI_Admin {
     }
 
     /**
-     * گزینه اختیاری/پیش‌فرض‌خاموش: فقط محصولاتی که واقعاً این پلاگین ساخته
-     * (با متای _hci_source_product_id، یا برای رکوردهای قدیمی‌تر از قبل از
-     * اضافه‌شدن این Meta، از طریق dest_product_id جدول ردیابی) و فقط
-     * تصاویری که همین پلاگین دانلود کرده (متای _hci_imported) حذف می‌شوند.
-     * باید قبل از reset_data()/truncate_product_map() صدا زده شود، وگرنه
-     * dest_product_id ردیف‌های قدیمی از دست می‌رود.
+     * شناسه‌ی محصولاتی که واقعاً این پلاگین ساخته و هنوز در فروشگاه هستند: متای
+     * _hci_source_product_id (در هر وضعیتی، از جمله پیش‌نویس)، یا برای رکوردهای
+     * قدیمی‌تر از قبل از اضافه‌شدن این متا، dest_product_id جدول ردیابی.
+     *
+     * @return int[]
      */
-    public static function delete_plugin_created_products(): array {
+    public static function plugin_created_product_ids(): array {
         $meta_ids = array();
         if (function_exists('get_posts')) {
             $meta_ids = array_map('intval', (array) get_posts(array(
                 'post_type' => 'product',
+                'post_status' => 'any',
                 'meta_key' => HCI_Import::SOURCE_PRODUCT_META_KEY,
                 'posts_per_page' => -1,
                 'fields' => 'ids',
             )));
         }
-        $legacy_ids = HCI_DB::get_all_dest_product_ids();
-        $all_ids = array_values(array_unique(array_merge($meta_ids, $legacy_ids)));
+        $legacy_ids = array_filter(HCI_DB::get_all_dest_product_ids(), static fn (int $id): bool => get_post_status($id) !== false);
+        return array_values(array_unique(array_merge($meta_ids, $legacy_ids)));
+    }
+
+    public static function count_plugin_created_products(): int {
+        return count(self::plugin_created_product_ids());
+    }
+
+    /**
+     * فقط محصولاتی که واقعاً این پلاگین ساخته (دیدن plugin_created_product_ids) و فقط
+     * تصاویری که همین پلاگین دانلود کرده (متای _hci_imported) و بعد از حذف محصولات هیچ
+     * محصول دیگری از آن‌ها استفاده نمی‌کند حذف می‌شوند. ردیف‌های ردیابی این محصولات «حذف‌شده»
+     * می‌شوند تا دوباره قابل وارد شدن باشند؛ ردیف‌های «ناقص» بدون محصول (کار ۳) دست نمی‌خورند.
+     */
+    public static function delete_plugin_created_products(): array {
+        $all_ids = self::plugin_created_product_ids();
 
         $deleted_products = 0;
-        $deleted_images = 0;
+        $image_ids = array();
 
         foreach ($all_ids as $product_id) {
             if (function_exists('wc_get_product')) {
                 $product = wc_get_product($product_id);
                 if ($product) {
-                    $image_ids = array_values(array_unique(array_filter(array_map('intval', array_merge(
-                        array($product->get_image_id()),
-                        (array) $product->get_gallery_image_ids()
-                    )))));
-                    foreach ($image_ids as $image_id) {
-                        // فقط تصویری که خودِ پلاگین دانلود کرده حذف می‌شود —
-                        // نه تصویری که کارمند دستی از رسانه انتخاب کرده بود.
-                        if (get_post_meta($image_id, HCI_Import::IMAGE_META_KEY, true)) {
-                            if (function_exists('wp_delete_attachment') && wp_delete_attachment($image_id, true)) {
-                                $deleted_images++;
-                            }
+                    foreach (array_merge(array($product->get_image_id()), (array) $product->get_gallery_image_ids()) as $image_id) {
+                        // فقط تصویری که خودِ پلاگین دانلود کرده — نه تصویری که کارمند دستی از رسانه انتخاب کرده بود.
+                        if ((int) $image_id > 0 && get_post_meta((int) $image_id, HCI_Import::IMAGE_META_KEY, true)) {
+                            $image_ids[(int) $image_id] = true;
                         }
                     }
                 }
             }
             if (function_exists('wp_delete_post') && wp_delete_post($product_id, true)) {
                 $deleted_products++;
+                HCI_DB::mark_removed_by_dest_id($product_id);
+            }
+        }
+
+        $deleted_images = 0;
+        foreach (array_keys($image_ids) as $image_id) {
+            if (HCI_Import::attachment_in_use($image_id)) {
+                continue; // محصول دیگری (که حذف نشد) هنوز از این تصویر استفاده می‌کند
+            }
+            if (function_exists('wp_delete_attachment') && wp_delete_attachment($image_id, true)) {
+                $deleted_images++;
             }
         }
 
         return array('deleted_products' => $deleted_products, 'deleted_images' => $deleted_images);
     }
 
+    /** «شروع دوباره»: فقط فهرست‌ها و صف پاک می‌شود؛ هیچ محصولی از فروشگاه حذف نمی‌شود. */
     public static function handle_reset_data(): void {
         self::guard('hci_reset_data');
-
-        $want_delete_products = !empty($_POST['delete_products']);
-        $delete_result = null;
-
-        if ($want_delete_products) {
-            $confirm_text = isset($_POST['delete_confirm_text']) ? trim((string) wp_unslash($_POST['delete_confirm_text'])) : '';
-            if ($confirm_text !== self::DELETE_CONFIRM_WORD) {
-                wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer', 'tab' => 'reset', 'hci_notice' => 'delete_confirm_mismatch'), admin_url('admin.php')));
-                exit;
-            }
-            // قبل از reset_data() (که truncate هم می‌کند) صدا زده می‌شود، وگرنه
-            // dest_product_id رکوردهای قدیمی‌تر بدون Meta از دست می‌رود.
-            $delete_result = self::delete_plugin_created_products();
-        }
-
         $result = self::reset_data();
-        if ($delete_result !== null) {
-            $result = array_merge($result, $delete_result);
-        }
-
         set_transient('hci_reset_result_' . get_current_user_id(), $result, MINUTE_IN_SECONDS);
         wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer', 'tab' => 'reset', 'hci_notice' => 'data_reset'), admin_url('admin.php')));
+        exit;
+    }
+
+    /**
+     * منطق حذف با تأیید سمت سرور (جدا از handle_* که Redirect+exit می‌کند تا قابل تست باشد).
+     * اگر کلمه‌ی تأیید درست نباشد هیچ‌چیز پاک نمی‌شود و null برمی‌گردد.
+     *
+     * @return array{deleted_products:int,deleted_images:int}|null
+     */
+    public static function delete_imported_if_confirmed(string $confirm_text): ?array {
+        if (trim($confirm_text) !== self::DELETE_CONFIRM_WORD) {
+            return null;
+        }
+        return self::delete_plugin_created_products();
+    }
+
+    /** «حذف محصولاتی که از هی‌مد وارد شده‌اند»: سمت سرور هم کلمه‌ی تأیید بررسی می‌شود. */
+    public static function handle_delete_imported(): void {
+        self::guard('hci_delete_imported');
+        $result = self::delete_imported_if_confirmed(isset($_POST['delete_confirm_text']) ? (string) wp_unslash($_POST['delete_confirm_text']) : '');
+        if ($result === null) {
+            wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer', 'tab' => 'reset', 'hci_notice' => 'delete_confirm_mismatch'), admin_url('admin.php')));
+            exit;
+        }
+        set_transient('hci_reset_result_' . get_current_user_id(), $result, MINUTE_IN_SECONDS);
+        wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer', 'tab' => 'reset', 'hci_notice' => 'imported_deleted'), admin_url('admin.php')));
         exit;
     }
 
@@ -448,22 +478,36 @@ final class HCI_Admin {
 
     public static function handle_save_pricing(): void {
         self::guard('hci_save_pricing');
-        self::save_pricing_settings($_POST);
-        wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer', 'tab' => 'pricing', 'hci_notice' => 'pricing_saved'), admin_url('admin.php')));
+        $post = wp_unslash($_POST);
+        $errors = self::save_pricing_settings($post);
+        if ($errors) {
+            set_transient('hci_pricing_form_' . get_current_user_id(), array('errors' => $errors, 'raw' => $post), 5 * MINUTE_IN_SECONDS);
+            $notice = 'pricing_invalid';
+        } else {
+            delete_transient('hci_pricing_form_' . get_current_user_id());
+            $notice = 'pricing_saved';
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer', 'tab' => 'pricing', 'hci_notice' => $notice), admin_url('admin.php')));
         exit;
     }
 
     /**
-     * ذخیره تنظیمات قیمت‌گذاری/دسته‌بندی از داده‌ی ارسالی فرم. گزینه دسته‌بندی
-     * همیشه '0' یا '1' ذخیره می‌شود (update_option با false روی گزینه‌ی
+     * ذخیره تنظیمات قیمت‌گذاری/دسته‌بندی از داده‌ی ارسالی فرم، بعد از اعتبارسنجی.
+     * اگر ورودی نامعتبر باشد هیچ‌چیز ذخیره نمی‌شود و پیام‌های فارسی ساده برمی‌گردد.
+     * گزینه دسته‌بندی همیشه '0' یا '1' ذخیره می‌شود (update_option با false روی گزینه‌ی
      * ساخته‌نشده در وردپرس بی‌اثر است).
+     *
+     * @return string[] پیام‌های خطا (خالی یعنی ذخیره شد)
      */
-    public static function save_pricing_settings(array $post): void {
-        $fixed_amount = isset($post['fixed_amount']) ? (float) $post['fixed_amount'] : 0.0;
-        $percent = isset($post['percent']) ? (float) $post['percent'] : 0.0;
-        $default_status = isset($post['default_status']) ? sanitize_key(wp_unslash((string) $post['default_status'])) : 'draft';
-        HCI_Pricing::save($fixed_amount, $percent, $default_status);
+    public static function save_pricing_settings(array $post): array {
+        $checked = HCI_Pricing::validate_form($post);
+        if ($checked['errors']) {
+            return $checked['errors'];
+        }
+        $values = $checked['values'];
+        HCI_Pricing::save($values['fixed_amount'], $values['percent'], $values['default_status']);
         update_option('hci_apply_categories', !empty($post['apply_categories']) ? '1' : '0', false);
+        return array();
     }
 
     private static function guard(string $nonce_action): void {

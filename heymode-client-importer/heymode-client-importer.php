@@ -25,6 +25,7 @@ require_once HCI_DIR . 'includes/class-hci-db.php';
 require_once HCI_DIR . 'includes/class-hci-connection.php';
 require_once HCI_DIR . 'includes/class-hci-source-client.php';
 require_once HCI_DIR . 'includes/class-hci-pricing.php';
+require_once HCI_DIR . 'includes/class-hci-ui.php';
 require_once HCI_DIR . 'includes/class-hci-admin.php';
 require_once HCI_DIR . 'includes/class-hci-products.php';
 require_once HCI_DIR . 'includes/class-hci-import.php';
@@ -41,6 +42,7 @@ add_action('plugins_loaded', static function (): void {
         return;
     }
     HCI_DB::ensure_schema();
+    HCI_UI::init();
     HCI_Admin::init();
     HCI_Connection::init();
     HCI_Products::init();

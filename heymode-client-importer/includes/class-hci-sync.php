@@ -20,6 +20,9 @@ final class HCI_Sync {
     private const HISTORY_OPTION = 'hci_sync_history';
     private const HISTORY_LIMIT = 30;
     private const TIMEZONE = 'Asia/Tehran';
+    // فقط برای نمایش «در حال بروزرسانی…» در صفحه؛ منطق اجرا و زمان‌بندی از آن استفاده نمی‌کند.
+    private const RUNNING_TRANSIENT = 'hci_sync_running';
+    private const RUNNING_TTL = 15 * MINUTE_IN_SECONDS;
 
     public static function init(): void {
         add_action('init', array(__CLASS__, 'ensure_scheduled'));
@@ -103,6 +106,7 @@ final class HCI_Sync {
      */
     public static function run_full_reconcile(bool $manual = true): array {
         $started_at = current_time('mysql', true);
+        set_transient(self::RUNNING_TRANSIENT, time(), self::RUNNING_TTL);
         $summary = array(
             'started_at' => $started_at,
             'manual' => $manual,
@@ -132,6 +136,7 @@ final class HCI_Sync {
             if (!$batch['success']) {
                 $summary['success'] = false;
                 $summary['errors']++;
+                $summary['code'] = !empty($batch['not_supported']) ? 'reconcile_unsupported' : (!empty($batch['blocked']) ? 'blocked' : 'fetch_failed');
                 $summary['message'] = !empty($batch['not_supported'])
                     ? 'افزونه سایت هی‌مد باید آپدیت شود تا بررسی کامل کار کند.'
                     : 'دریافت اطلاعات از هی‌مد ناموفق بود: ' . $batch['message'];
@@ -145,6 +150,7 @@ final class HCI_Sync {
             $summary['missing'] += count($batch['missing']);
         }
 
+        delete_transient(self::RUNNING_TRANSIENT);
         $summary['finished_at'] = current_time('mysql', true);
         self::push_history($summary);
         update_option(self::RECONCILE_SUMMARY_OPTION, $summary, false);
@@ -180,35 +186,89 @@ final class HCI_Sync {
     }
 
     public static function to_persian_digits(string $text): string {
-        return strtr($text, array('0' => '۰', '1' => '۱', '2' => '۲', '3' => '۳', '4' => '۴', '5' => '۵', '6' => '۶', '7' => '۷', '8' => '۸', '9' => '۹'));
+        return HCI_UI::digits($text);
     }
 
     /**
      * زمان را به فارسی روزمره و به وقت تهران می‌نویسد: «امروز ساعت ۰۹:۰۱»،
-     * «دیروز ساعت ۰۶:۰۰»، «فردا ساعت ۰۶:۰۰» یا تاریخ ساده برای روزهای دیگر.
+     * «دیروز ساعت ۰۶:۰۰»، «فردا ساعت ۰۶:۰۰» یا تاریخ شمسی برای روزهای دیگر.
      */
     public static function format_friendly_time(int $timestamp, ?int $now = null): string {
-        $tz = new DateTimeZone(self::TIMEZONE);
-        $moment = (new DateTimeImmutable('@' . $timestamp))->setTimezone($tz);
-        $today = (new DateTimeImmutable('@' . ($now ?? time())))->setTimezone($tz)->setTime(0, 0, 0);
-        $day = $moment->setTime(0, 0, 0);
-        $diff_days = (int) round(($day->getTimestamp() - $today->getTimestamp()) / DAY_IN_SECONDS);
-        $clock = self::to_persian_digits($moment->format('H:i'));
+        return HCI_UI::friendly_time($timestamp, $now);
+    }
 
-        if ($diff_days === 0) {
-            return 'امروز ساعت ' . $clock;
+    // ------------------------------------------------------------------ پیام‌های ساده‌ی خطا
+
+    /**
+     * جدول مرکزی «کد خطا ← جمله‌ی ساده و راه‌حل». هیچ پیام خامی به کاربر نشان داده نمی‌شود.
+     * @var array<string,string>
+     */
+    public const FAILURE_TEXT = array(
+        'blocked' => 'اتصال شما توسط هی‌مد قطع شده است و تا فعال شدن دوباره چیزی در فروشگاه شما تغییر نمی‌کند. با پشتیبانی هی‌مد تماس بگیرید.',
+        'deferred' => 'هی‌مد در حال آماده‌سازی اطلاعات خودش بود. چند دقیقه بعد خودکار دوباره امتحان می‌شود.',
+        'rate_limited' => 'هی‌مد موقتاً تعداد درخواست‌ها را محدود کرده است. چند دقیقه بعد دوباره امتحان کنید.',
+        'fetch_failed' => 'ارتباط با هی‌مد برقرار نشد. چند دقیقه بعد دوباره امتحان کنید؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.',
+        'reconcile_unsupported' => 'بخش بررسی کامل در هی‌مد هنوز آماده نیست. با پشتیبانی هی‌مد تماس بگیرید.',
+        'partial_errors' => 'بعضی محصولات بروز نشدند. در بروزرسانی بعدی خودکار دوباره امتحان می‌شوند؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.',
+        'unknown' => 'بروزرسانی کامل نشد. چند دقیقه بعد دوباره امتحان کنید؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.',
+    );
+
+    /** کد خطای یک اجرا؛ برای اجراهای قدیمی که کد ندارند از روی نشانه‌های دیگر حدس زده می‌شود. */
+    public static function failure_code(array $row): string {
+        $code = (string) ($row['code'] ?? '');
+        if (isset(self::FAILURE_TEXT[$code])) {
+            return $code;
         }
-        if ($diff_days === -1) {
-            return 'دیروز ساعت ' . $clock;
+        if (!empty($row['blocked'])) {
+            return 'blocked';
         }
-        if ($diff_days === 1) {
-            return 'فردا ساعت ' . $clock;
+        if (!empty($row['deferred'])) {
+            return 'deferred';
         }
-        return self::to_persian_digits($moment->format('d/m/Y')) . ' ساعت ' . $clock;
+        $message = (string) ($row['message'] ?? '');
+        if (strpos($message, 'باید آپدیت شود') !== false) {
+            return 'reconcile_unsupported';
+        }
+        if (strpos($message, 'ناموفق بود') !== false || strpos($message, 'ارتباط') !== false) {
+            return 'fetch_failed';
+        }
+        if (!empty($row['success']) && (int) ($row['errors'] ?? 0) > 0) {
+            return 'partial_errors';
+        }
+        return 'unknown';
+    }
+
+    /** جمله‌ی ساده‌ی مشکل یک اجرا (یا رشته‌ی خالی اگر مشکلی نبود). */
+    public static function explain_failure(array $row): string {
+        $ok = !empty($row['success']) && (int) ($row['errors'] ?? 0) === 0;
+        if ($ok) {
+            return '';
+        }
+        return self::FAILURE_TEXT[self::failure_code($row)];
+    }
+
+    /** @return array{0:string,1:string} [برچسب فارسی، رنگ: ok|warn|error] */
+    public static function result_label(array $row): array {
+        if (!empty($row['deferred'])) {
+            return array('ناتمام', 'warn');
+        }
+        if (empty($row['success'])) {
+            return array('ناموفق', 'error');
+        }
+        return (int) ($row['errors'] ?? 0) > 0 ? array('ناتمام', 'warn') : array('موفق', 'ok');
+    }
+
+    public static function kind_label(string $kind): string {
+        $labels = array('scheduled' => 'خودکار', 'manual' => 'دستی', 'reconcile' => 'بررسی کامل', 'retry' => 'تلاش دوباره خودکار');
+        return $labels[$kind] ?? 'خودکار';
+    }
+
+    public static function is_running(): bool {
+        return get_transient(self::RUNNING_TRANSIENT) !== false;
     }
 
     /**
-     * خلاصه آخرین بروزرسانی به جمله‌های ساده (بدون اصطلاح فنی).
+     * خلاصه‌ی آخرین بروزرسانی به جمله‌های ساده (بدون اصطلاح فنی).
      * @return string[]
      */
     public static function describe_changes(?array $summary): array {
@@ -241,6 +301,35 @@ final class HCI_Sync {
         return $lines;
     }
 
+    /**
+     * محتوای کارت بزرگ وضعیت.
+     *
+     * @param int|null $last_ok_ts آخرین بروزرسانی موفق
+     * @return array{state:string,icon:string,title:string,lines:string[],busy:bool}
+     */
+    public static function status_view(?array $summary, ?int $last_ok_ts, ?int $next_ts, bool $running, ?int $now = null): array {
+        $last_line = $last_ok_ts ? 'آخرین بروزرسانی: ' . HCI_UI::friendly_time($last_ok_ts, $now) : 'آخرین بروزرسانی: هنوز انجام نشده';
+        $next_line = 'بروزرسانی بعدی: ' . ($next_ts ? HCI_UI::friendly_time($next_ts, $now) : 'هنوز زمان‌بندی نشده');
+
+        if ($running) {
+            return array('state' => 'busy', 'icon' => '↻', 'title' => 'در حال بروزرسانی…', 'lines' => array('لطفاً صبر کنید؛ چند لحظه طول می‌کشد.', $last_line), 'busy' => true);
+        }
+        if (!is_array($summary) && !$last_ok_ts) {
+            return array('state' => 'idle', 'icon' => '•', 'title' => 'هنوز بروزرسانی انجام نشده', 'lines' => array($next_line), 'busy' => false);
+        }
+        $failed = is_array($summary) && (empty($summary['success']) || (int) ($summary['errors'] ?? 0) > 0);
+        if ($failed) {
+            return array(
+                'state' => 'warn',
+                'icon' => '!',
+                'title' => 'آخرین بروزرسانی کامل نشد',
+                'lines' => array(self::explain_failure($summary), $last_line, $next_line),
+                'busy' => false,
+            );
+        }
+        return array('state' => 'ok', 'icon' => '✓', 'title' => 'همه چیز به‌روز است', 'lines' => array($last_line, $next_line), 'busy' => false);
+    }
+
     public static function render_page(): void {
         if (!current_user_can(self::CAPABILITY)) {
             wp_die(esc_html__('Access denied.', 'heymode-client-importer'));
@@ -248,118 +337,141 @@ final class HCI_Sync {
         $notice = isset($_GET['hci_notice']) ? sanitize_key(wp_unslash($_GET['hci_notice'])) : '';
         $cursor = (string) get_option(self::CURSOR_OPTION, '');
         $summary = get_option(self::SUMMARY_OPTION, null);
+        $summary = is_array($summary) ? $summary : null;
         $next_run = function_exists('as_next_scheduled_action') ? as_next_scheduled_action(self::SLOT_HOOK, array(), self::GROUP) : false;
         $last_ts = $cursor !== '' ? strtotime($cursor . ' UTC') : false;
         HCI_DB::reconcile_removed_throttled();
         $imported_count = count(HCI_DB::get_imported_parent_rows());
         $blocked = HCI_Connection::is_blocked();
+        $running = self::is_running();
+        $view = self::status_view($summary, $last_ts ?: null, $next_run ? (int) $next_run : null, $running);
+
+        HCI_UI::page_open('بروزرسانی قیمت و موجودی', 'قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید، خودکار با هی‌مد یکی می‌ماند.');
+        HCI_Admin::render_cleanup_notice();
+
+        if ($blocked) {
+            echo '<div class="hci-note hci-note--warn" role="alert">' . esc_html(HCI_Connection::blocked_message()) . '</div>';
+        }
+        if ($notice === 'reconciled') {
+            $rs = get_option(self::RECONCILE_SUMMARY_OPTION, null);
+            $changes = is_array($rs) ? (int) ($rs['price_updated'] ?? 0) + (int) ($rs['stock_updated'] ?? 0) + (int) ($rs['deactivated'] ?? 0) : 0;
+            echo '<div class="hci-note hci-note--ok" role="status">بررسی کامل انجام شد'
+                . (is_array($rs) ? ' — ' . esc_html(HCI_UI::number((int) ($rs['checked'] ?? 0))) . ' مورد بررسی و ' . esc_html(HCI_UI::number($changes)) . ' تغییر اعمال شد.' : '.')
+                . '</div>';
+        } elseif ($notice === 'reconcile_failed') {
+            $rs = get_option(self::RECONCILE_SUMMARY_OPTION, null);
+            echo '<div class="hci-note hci-note--warn" role="alert">بررسی کامل انجام نشد. ' . esc_html(self::explain_failure(is_array($rs) ? $rs : array())) . '</div>';
+        } elseif ($notice === 'synced') {
+            $ok = $summary !== null && !empty($summary['success']) && (int) ($summary['errors'] ?? 0) === 0;
+            if ($ok) {
+                echo '<div class="hci-note hci-note--ok" role="status">بروزرسانی انجام شد.</div>';
+            } else {
+                echo '<div class="hci-note hci-note--warn" role="alert">بروزرسانی کامل نشد. ' . esc_html(self::explain_failure($summary ?? array())) . '</div>';
+            }
+        }
         ?>
-        <div class="wrap">
-            <h1>بروزرسانی قیمت و موجودی</h1>
-            <p>هر روز صبح ساعت ۶، قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید خودکار با هی‌مد هماهنگ می‌شود.</p>
-
-            <?php if ($blocked) : ?>
-                <div class="notice notice-warning"><p><?php echo esc_html(HCI_Connection::blocked_message()); ?></p></div>
-            <?php endif; ?>
-            <?php if ($notice === 'reconciled' || $notice === 'reconcile_failed') : ?>
-                <?php $rs = get_option(self::RECONCILE_SUMMARY_OPTION, null); ?>
-                <?php if ($notice === 'reconciled') : ?>
-                    <div class="notice notice-success is-dismissible"><p>بررسی کامل انجام شد<?php echo is_array($rs) ? ' — ' . esc_html(self::to_persian_digits((string) (int) ($rs['checked'] ?? 0))) . ' مورد بررسی و ' . esc_html(self::to_persian_digits((string) ((int) ($rs['price_updated'] ?? 0) + (int) ($rs['stock_updated'] ?? 0) + (int) ($rs['deactivated'] ?? 0)))) . ' تغییر اعمال شد.' : '.'; ?></p></div>
-                <?php else : ?>
-                    <div class="notice notice-warning is-dismissible"><p><?php echo esc_html(is_array($rs) && !empty($rs['message']) ? (string) $rs['message'] : 'بررسی کامل انجام نشد. کمی بعد دوباره تلاش کنید.'); ?></p></div>
+        <section class="hci-status hci-status--<?php echo esc_attr($view['state']); ?>" role="status" aria-live="polite">
+            <div class="hci-status__icon" aria-hidden="true"><?php echo esc_html($view['icon']); ?></div>
+            <div>
+                <h2 class="hci-status__title"><?php echo esc_html($view['title']); ?></h2>
+                <div class="hci-status__lines">
+                    <?php foreach ($view['lines'] as $line) : ?>
+                        <p><?php echo esc_html($line); ?></p>
+                    <?php endforeach; ?>
+                </div>
+                <?php if ($view['busy']) : ?>
+                    <div class="hci-progress" role="progressbar" aria-label="در حال بروزرسانی"><span></span></div>
                 <?php endif; ?>
-            <?php endif; ?>
-            <?php if ($notice === 'synced') : ?>
-                <?php $ok = is_array($summary) && !empty($summary['success']); ?>
-                <div class="notice notice-<?php echo $ok ? 'success' : 'warning'; ?> is-dismissible"><p><?php echo $ok ? 'بروزرسانی انجام شد.' : 'بروزرسانی انجام نشد. کمی بعد دوباره تلاش کنید.'; ?></p></div>
-            <?php endif; ?>
-
-            <div style="background:#fff;border:1px solid #dcdcde;border-radius:4px;padding:20px;max-width:640px;margin:16px 0">
-                <p style="margin:0;color:#50575e">تعداد محصولات وارد‌شده از هی‌مد</p>
-                <p style="margin:4px 0 16px;font-size:44px;font-weight:700;line-height:1"><?php echo esc_html(self::to_persian_digits((string) $imported_count)); ?></p>
-                <p style="margin:4px 0"><strong>آخرین بروزرسانی:</strong> <?php echo $last_ts ? esc_html(self::format_friendly_time((int) $last_ts)) : 'هنوز انجام نشده'; ?></p>
-                <p style="margin:4px 0"><strong>بروزرسانی بعدی:</strong> <?php echo $next_run ? esc_html(self::format_friendly_time((int) $next_run)) : 'هنوز زمان‌بندی نشده'; ?></p>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" id="hci-sync-form" style="margin-top:14px">
+                    <input type="hidden" name="action" value="hci_sync_now">
+                    <?php wp_nonce_field('hci_sync_now'); ?>
+                    <button type="submit" class="button button-primary" id="hci-sync-btn"<?php echo $running ? ' disabled' : ''; ?>><?php echo $running ? 'در حال بروزرسانی…' : 'بروزرسانی همین الان'; ?></button>
+                    <span id="hci-sync-msg" class="hci-help" role="status"></span>
+                </form>
             </div>
+        </section>
 
-            <h2 style="margin-top:24px">در آخرین بروزرسانی چه شد؟</h2>
-            <ul style="list-style:disc;padding-right:20px">
-                <?php foreach (self::describe_changes(is_array($summary) ? $summary : null) as $line) : ?>
-                    <li><?php echo esc_html($line); ?></li>
-                <?php endforeach; ?>
-            </ul>
+        <section class="hci-panel" aria-labelledby="hci-how-title">
+            <h2 id="hci-how-title">بروزرسانی چه کار می‌کند؟</h2>
+            <p>هر روز صبح ساعت ۶، قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید با هی‌مد یکی می‌شود. نام، عکس و توضیحات محصول هرگز تغییر نمی‌کند. اگر محصولی در هی‌مد تمام شود یا حذف شود، در سایت شما «ناموجود» می‌شود و پاک نمی‌شود.</p>
+            <div class="hci-note hci-note--warn" style="margin:0">
+                <strong>نکته مهم:</strong> اگر قیمت یکی از این محصولات را خودتان در ووکامرس تغییر دهید، در بروزرسانی بعدی دوباره طبق فرمول قیمت‌گذاری برمی‌گردد.
+            </div>
+        </section>
 
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" id="hci-sync-form" style="margin-top:20px">
-                <input type="hidden" name="action" value="hci_sync_now">
-                <?php wp_nonce_field('hci_sync_now'); ?>
-                <button type="submit" class="button button-primary" id="hci-sync-btn">بروزرسانی همین الان</button>
-                <span id="hci-sync-msg" style="margin-right:10px;color:#50575e"></span>
-            </form>
-            <script>
-            document.getElementById('hci-sync-form').addEventListener('submit', function () {
-                var b = document.getElementById('hci-sync-btn');
-                b.disabled = true;
-                document.getElementById('hci-sync-msg').textContent = 'در حال بروزرسانی...';
-                setTimeout(function () { b.disabled = false; }, 60000);
-            });
-            </script>
+        <h2 class="hci-section-title" style="font-size:18px;margin:24px 0 10px">در آخرین بروزرسانی چه شد؟</h2>
+        <?php if ($summary !== null && !empty($summary['success'])) : ?>
+            <div class="hci-stats">
+                <div class="hci-stat"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number($imported_count)); ?></span><span class="hci-stat__label">محصول از هی‌مد در فروشگاه شما</span></div>
+                <div class="hci-stat"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['checked'] ?? 0))); ?></span><span class="hci-stat__label">مورد بررسی شد</span></div>
+                <div class="hci-stat"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['price_updated'] ?? 0))); ?></span><span class="hci-stat__label">قیمت تغییر کرد</span></div>
+                <div class="hci-stat"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['stock_updated'] ?? 0))); ?></span><span class="hci-stat__label">موجودی تغییر کرد</span></div>
+                <div class="hci-stat"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['deactivated'] ?? 0))); ?></span><span class="hci-stat__label">ناموجود شد</span></div>
+                <div class="hci-stat<?php echo (int) ($summary['errors'] ?? 0) > 0 ? ' hci-stat--warn' : ''; ?>"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['errors'] ?? 0))); ?></span><span class="hci-stat__label">مشکل داشت</span></div>
+            </div>
+            <?php if ((int) ($summary['errors'] ?? 0) > 0) : ?>
+                <div class="hci-note hci-note--warn"><?php echo esc_html(self::FAILURE_TEXT['partial_errors']); ?></div>
+            <?php endif; ?>
+        <?php else : ?>
+            <div class="hci-stats">
+                <div class="hci-stat"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number($imported_count)); ?></span><span class="hci-stat__label">محصول از هی‌مد در فروشگاه شما</span></div>
+            </div>
+            <p class="hci-help" style="margin:0 0 20px"><?php echo esc_html($summary === null ? 'هنوز بروزرسانی‌ای انجام نشده است.' : 'در آخرین تلاش چیزی تغییر نکرد؛ قیمت و موجودی فروشگاه شما دست‌نخورده است.'); ?></p>
+        <?php endif; ?>
 
-            <p style="margin-top:40px"><a href="#" id="hci-adv-link" style="font-size:11px;color:#a7aaad;text-decoration:none">تنظیمات پیشرفته</a></p>
-            <div id="hci-adv-box" style="display:none;max-width:640px;font-size:12px;color:#50575e">
-                <p>این بخش فقط برای پشتیبان فنی است. جزئیات (زمان دقیق به وقت جهانی، اجرای خودکار با سرور) در فایل README پلاگین آمده است.</p>
-                <p>آخرین نقطه هماهنگی موفق: <?php echo $cursor !== '' ? esc_html($cursor) . ' UTC' : '-'; ?></p>
-                <pre style="background:#f6f7f7;padding:8px;overflow:auto">0 6 * * * cd /path/to/wordpress && wp hci sync --quiet</pre>
-                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin:12px 0">
+        <details class="hci-details">
+            <summary>بیشتر بدانید</summary>
+            <div class="hci-details__body">
+                <h3 style="margin:0 0 6px">بررسی کامل همه‌ی محصولات</h3>
+                <p><strong>چه موقع لازم است؟</strong> وقتی حس می‌کنید قیمت یا موجودی جایی درست نیست.</p>
+                <p><strong>چه کار می‌کند؟</strong> قیمت و موجودی همه‌ی محصولات واردشده را یک‌بار دیگر با هی‌مد مقایسه و درست می‌کند.</p>
+                <p><strong>چقدر طول می‌کشد؟</strong> چند دقیقه. صفحه را نبندید یا بعداً برگردید. این بررسی خودکار هم هر هفته جمعه‌ها انجام می‌شود.</p>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" id="hci-reconcile-form" style="margin:12px 0 24px">
                     <input type="hidden" name="action" value="hci_reconcile_now">
                     <?php wp_nonce_field('hci_reconcile_now'); ?>
-                    <button type="submit" class="button">بررسی کامل همه محصولات وارد‌شده</button>
-                    <span style="margin-right:8px">قیمت، موجودی و وضعیت همه را دوباره با هی‌مد مقایسه می‌کند (کمی طول می‌کشد). خودکار هم هر هفته جمعه‌ها انجام می‌شود.</span>
+                    <button type="submit" class="button" id="hci-reconcile-btn"<?php echo $running ? ' disabled' : ''; ?>>بررسی کامل همه محصولات</button>
+                    <span id="hci-reconcile-msg" class="hci-help" role="status"></span>
                 </form>
+                <h3 style="margin:0 0 8px">تاریخچه‌ی بروزرسانی‌ها</h3>
                 <?php self::render_history_table(); ?>
             </div>
-            <script>
-            document.getElementById('hci-adv-link').addEventListener('click', function (e) {
-                e.preventDefault();
-                var box = document.getElementById('hci-adv-box');
-                box.style.display = box.style.display === 'none' ? 'block' : 'none';
-            });
-            </script>
-        </div>
+        </details>
         <?php
+        HCI_UI::page_close();
     }
 
     private static function render_history_table(): void {
         $history = self::get_history();
-        $kinds = array('scheduled' => 'خودکار ۰۶:۰۰', 'retry' => 'تلاش مجدد', 'manual' => 'دستی', 'reconcile' => 'تطبیق کامل');
-        $tz = new DateTimeZone(self::TIMEZONE);
-        $fmt = static function ($utc) use ($tz): string {
+        $to_ts = static function ($utc): ?int {
             $ts = is_string($utc) && $utc !== '' ? strtotime($utc . ' UTC') : false;
-            return $ts ? (new DateTimeImmutable('@' . $ts))->setTimezone($tz)->format('Y-m-d H:i:s') : '-';
+            return $ts ? (int) $ts : null;
         };
+        $num = static fn ($v): string => HCI_UI::number((int) $v);
         ?>
-        <h3 style="margin-top:16px">۳۰ اجرای آخر (وقت تهران)</h3>
-        <table class="widefat striped" id="hci-history-table" style="font-size:11px">
-            <thead><tr><th>شروع</th><th>پایان</th><th>نوع</th><th>نتیجه</th><th>بررسی‌شده</th><th>قیمت</th><th>موجودی</th><th>ناموجود</th><th>خطا</th><th>Cursor جلو رفت؟</th><th>پیام</th></tr></thead>
+        <div class="hci-table-wrap">
+        <table class="hci-table" id="hci-history-table">
+            <thead><tr><th>زمان</th><th>چه نوعی</th><th>نتیجه</th><th>چند محصول بررسی شد</th><th>قیمت تغییر کرد</th><th>موجودی تغییر کرد</th><th>ناموجود شد</th><th>مشکل</th><th>توضیح</th></tr></thead>
             <tbody>
             <?php if (!$history) : ?>
-                <tr><td colspan="11">هنوز اجرایی ثبت نشده است.</td></tr>
+                <tr><td colspan="9" data-label="">هنوز بروزرسانی‌ای ثبت نشده است.</td></tr>
             <?php endif; ?>
             <?php foreach ($history as $row) : ?>
+                <?php [$result_text, $result_class] = self::result_label($row); $started = $to_ts($row['started_at'] ?? ''); ?>
                 <tr>
-                    <td><?php echo esc_html($fmt($row['started_at'] ?? '')); ?></td>
-                    <td><?php echo esc_html($fmt($row['finished_at'] ?? '')); ?></td>
-                    <td><?php echo esc_html($kinds[$row['kind'] ?? ''] ?? '-'); ?></td>
-                    <td><?php echo !empty($row['success']) ? 'موفق' : 'ناموفق'; ?></td>
-                    <td><?php echo esc_html((string) (int) ($row['checked'] ?? 0)); ?></td>
-                    <td><?php echo esc_html((string) (int) ($row['price_updated'] ?? 0)); ?></td>
-                    <td><?php echo esc_html((string) (int) ($row['stock_updated'] ?? 0)); ?></td>
-                    <td><?php echo esc_html((string) (int) ($row['deactivated'] ?? 0)); ?></td>
-                    <td><?php echo esc_html((string) (int) ($row['errors'] ?? 0)); ?></td>
-                    <td><?php echo !empty($row['cursor_advanced']) ? 'بله' : 'خیر'; ?></td>
-                    <td><?php echo esc_html(trim((string) ($row['message'] ?? '') . ' ' . implode(' | ', (array) ($row['error_samples'] ?? array())))); ?></td>
+                    <td data-label="زمان"><?php echo esc_html($started ? HCI_UI::jalali_date($started) : '—'); ?></td>
+                    <td data-label="چه نوعی"><?php echo esc_html(self::kind_label((string) ($row['kind'] ?? ''))); ?></td>
+                    <td data-label="نتیجه"><span class="hci-tag hci-tag--<?php echo esc_attr($result_class); ?>"><?php echo esc_html($result_text); ?></span></td>
+                    <td data-label="چند محصول بررسی شد"><?php echo esc_html($num($row['checked'] ?? 0)); ?></td>
+                    <td data-label="قیمت تغییر کرد"><?php echo esc_html($num($row['price_updated'] ?? 0)); ?></td>
+                    <td data-label="موجودی تغییر کرد"><?php echo esc_html($num($row['stock_updated'] ?? 0)); ?></td>
+                    <td data-label="ناموجود شد"><?php echo esc_html($num($row['deactivated'] ?? 0)); ?></td>
+                    <td data-label="مشکل"><?php echo esc_html($num($row['errors'] ?? 0)); ?></td>
+                    <td data-label="توضیح"><?php $why = self::explain_failure($row); echo esc_html($why !== '' ? $why : '—'); ?></td>
                 </tr>
             <?php endforeach; ?>
             </tbody>
         </table>
+        </div>
         <?php
     }
 
@@ -377,6 +489,7 @@ final class HCI_Sync {
         // وگرنه تغییراتی که دقیقاً حین اجرای این درخواست در منبع رخ می‌دهند
         // (بین لحظه‌ی شروع و پایان) هرگز در Delta بعدی نمی‌آمدند.
         $request_started_at = current_time('mysql', true);
+        set_transient(self::RUNNING_TRANSIENT, time(), self::RUNNING_TTL);
         $cursor = (string) get_option(self::CURSOR_OPTION, '');
         if ($cursor === '') {
             $cursor = '1970-01-01 00:00:00';
@@ -399,6 +512,7 @@ final class HCI_Sync {
                 'deactivated' => 0,
                 'errors' => 0,
                 'message' => HCI_Connection::blocked_message(),
+                'code' => 'blocked',
                 'kind' => $kind,
                 'cursor_before' => $cursor,
                 'cursor_advanced' => false,
@@ -424,6 +538,7 @@ final class HCI_Sync {
                     'deactivated' => 0,
                     'errors' => 0,
                     'message' => 'هی‌مد همین الان در حال هماهنگی داده‌هاست؛ چند دقیقه بعد دوباره امتحان می‌شود.',
+                    'code' => 'deferred',
                     'kind' => $kind,
                     'cursor_before' => $cursor,
                     'cursor_advanced' => false,
@@ -450,6 +565,7 @@ final class HCI_Sync {
                 'errors' => 1,
                 'message' => !empty($result['blocked']) ? (string) $result['message'] : 'دریافت تغییرات از هی‌مد ناموفق بود: ' . ($result['message'] ?? ''),
                 'blocked' => !empty($result['blocked']),
+                'code' => !empty($result['blocked']) ? 'blocked' : (!empty($result['rate_limited']) ? 'rate_limited' : 'fetch_failed'),
                 'kind' => $kind,
                 'cursor_before' => $cursor,
                 'cursor_advanced' => false,
@@ -655,6 +771,7 @@ final class HCI_Sync {
     }
 
     private static function finish(array $summary, bool $success): array {
+        delete_transient(self::RUNNING_TRANSIENT);
         $summary['finished_at'] = current_time('mysql', true);
         self::push_history($summary);
         update_option(self::RETRY_COUNT_OPTION, $success ? 0 : (int) get_option(self::RETRY_COUNT_OPTION, 0), false);

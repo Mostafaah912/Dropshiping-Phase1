@@ -17,7 +17,7 @@ final class HCI_Products {
 
     public static function admin_menu(): void {
         add_submenu_page('heymode-client-importer', 'محصولات', 'محصولات', self::CAPABILITY, 'heymode-client-importer-products', array(__CLASS__, 'render_grid_page'));
-        add_submenu_page('heymode-client-importer', 'بازبینی و Import', 'بازبینی و Import', self::CAPABILITY, 'heymode-client-importer-review', array(__CLASS__, 'render_review_page'));
+        add_submenu_page('heymode-client-importer', 'بازبینی و وارد کردن', 'بازبینی و وارد کردن', self::CAPABILITY, 'heymode-client-importer-review', array(__CLASS__, 'render_review_page'));
     }
 
     private static function guard(): void {
@@ -92,7 +92,7 @@ final class HCI_Products {
                 echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html((string) $refresh_result['message']) . '</p></div>';
             } elseif (is_array($refresh_result) && !empty($refresh_result['success'])) {
                 echo '<div class="notice notice-success is-dismissible"><p>'
-                    . sprintf('بروزرسانی کامل شد — %s محصول از منبع دریافت شد.', esc_html(number_format((int) $refresh_result['count'])))
+                    . sprintf('بروزرسانی کامل شد — %s محصول از منبع دریافت شد.', esc_html(HCI_UI::number((int) $refresh_result['count'])))
                     . '</p></div>';
             } elseif (is_array($refresh_result)) {
                 echo '<div class="notice notice-error is-dismissible"><p>بروزرسانی ناموفق بود'
@@ -105,7 +105,7 @@ final class HCI_Products {
 
         self::render_filter_bar($search, $category_id, $stock, $only_not_imported, $sort, $categories);
 
-        printf('<p>تعداد نتایج: <strong>%s</strong></p>', esc_html((string) $total));
+        printf('<p>تعداد نتایج: <strong>%s</strong></p>', esc_html(HCI_UI::number($total)));
 
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" id="hci-grid-form">';
         echo '<input type="hidden" name="action" value="hci_next_step">';
@@ -126,7 +126,7 @@ final class HCI_Products {
             $item_id = (int) ($item['source_product_id'] ?? 0);
             $item_status = $page_statuses[$item_id]['import_status'] ?? null;
             $badge_text = $item_status === HCI_DB::STATUS_QUEUED || $item_status === HCI_DB::STATUS_PROCESSING
-                ? 'در حال Import'
+                ? 'در حال وارد شدن'
                 : 'قبلاً ثبت شده';
             self::render_card($item, isset($locked_ids[$item_id]), $badge_text);
         }
@@ -214,7 +214,7 @@ final class HCI_Products {
     }
 
     private static function render_shell_start(): void {
-        echo '<div class="wrap"><h1>محصولات هی‌مد</h1>';
+        HCI_UI::page_open('محصولات هی‌مد');
         HCI_Admin::render_cleanup_notice();
     }
 
@@ -269,7 +269,7 @@ final class HCI_Products {
         $id = (int) ($item['source_product_id'] ?? 0);
         $image = $item['image_url'] ?? '';
         $name = (string) ($item['name'] ?? '');
-        $price = $item['price'] !== null && $item['price'] !== '' ? $item['price'] : '-';
+        $price = isset($item['price']) && $item['price'] !== null && $item['price'] !== '' ? HCI_UI::number((float) $item['price']) . ' تومان' : '-';
         $is_variable = ($item['product_type'] ?? '') === 'variable';
         ?>
         <div class="hci-card" data-id="<?php echo esc_attr((string) $id); ?>">
@@ -307,9 +307,9 @@ final class HCI_Products {
         for ($p = 1; $p <= $total_pages; $p++) {
             $url = add_query_arg(array_merge($_GET, array('paged' => $p)), admin_url('admin.php'));
             if ($p === $paged) {
-                printf('<strong style="margin:0 4px">%d</strong>', $p);
+                printf('<strong style="margin:0 4px">%s</strong>', esc_html(HCI_UI::number($p)));
             } else {
-                printf('<a href="%s" style="margin:0 4px">%d</a>', esc_url($url), $p);
+                printf('<a href="%s" style="margin:0 4px">%s</a>', esc_url($url), esc_html(HCI_UI::number($p)));
             }
         }
         echo '</p>';
@@ -329,7 +329,7 @@ final class HCI_Products {
                         <tr><th>قیمت محاسبه‌شده</th><td id="hci-modal-price"></td></tr>
                         <tr><th>وضعیت انبار</th><td id="hci-modal-stock"></td></tr>
                         <tr id="hci-modal-variations-row" style="display:none">
-                            <th>تنوع‌ها (Variations)</th>
+                            <th>تنوع‌ها</th>
                             <td>
                                 <table class="widefat striped hci-variations-table">
                                     <thead><tr><th>ترکیب</th><th>قیمت خام</th><th>موجودی</th></tr></thead>
@@ -817,15 +817,15 @@ final class HCI_Products {
                     static fn (array $a): string => (string) ($a['name'] ?? '') . ': ' . (string) ($a['option'] ?? ''),
                     (array) ($variation['attributes'] ?? array())
                 ));
-                $label = $attr_text !== '' ? $attr_text : ('Variation #' . (int) ($variation['variation_id'] ?? 0));
-                $tooltip_lines[] = $label . ' = ' . number_format($final, 0) . ' — ' . self::variation_stock_text((array) $variation);
+                $label = $attr_text !== '' ? $attr_text : ('تنوع شماره ' . HCI_UI::number((int) ($variation['variation_id'] ?? 0)));
+                $tooltip_lines[] = $label . ' = ' . HCI_UI::number($final) . ' — ' . self::variation_stock_text((array) $variation);
             }
 
             if ($final_prices) {
                 $min = min($final_prices);
                 $max = max($final_prices);
                 return array(
-                    'display' => ($min === $max) ? number_format($min, 0) : number_format($min, 0) . ' – ' . number_format($max, 0),
+                    'display' => ($min === $max) ? HCI_UI::number($min) : HCI_UI::number($min) . ' – ' . HCI_UI::number($max),
                     'title' => implode("\n", $tooltip_lines),
                     'is_range' => $min !== $max,
                 );
@@ -837,7 +837,7 @@ final class HCI_Products {
         $raw_price = $entry['price'] ?? null;
         $final_price = ($raw_price !== null && $raw_price !== '') ? HCI_Pricing::resolve_price((float) $raw_price) : null;
         return array(
-            'display' => $final_price !== null ? number_format($final_price, 0) : '-',
+            'display' => $final_price !== null ? HCI_UI::number($final_price) : '-',
             'title' => '',
             'is_range' => false,
         );
@@ -898,7 +898,7 @@ final class HCI_Products {
         self::guard();
 
         $selection = get_transient(self::selection_key());
-        echo '<div class="wrap"><h1>بازبینی و Import</h1>';
+        HCI_UI::page_open('بازبینی و وارد کردن');
         HCI_Admin::render_cleanup_notice();
         self::render_repair_box();
 
@@ -970,7 +970,7 @@ final class HCI_Products {
                     );
                     ?>
                     <tr data-id="<?php echo esc_attr((string) $source_product_id); ?>" data-sku="<?php echo esc_attr($source_sku); ?>" data-entry="<?php echo esc_attr((string) wp_json_encode($entry_payload)); ?>">
-                        <td><?php echo esc_html((string) $row_number++); ?></td>
+                        <td><?php echo esc_html(HCI_UI::number($row_number++)); ?></td>
                         <td><?php if (!empty($entry['featured_image'])) : ?><img src="<?php echo esc_url($entry['featured_image']); ?>" style="width:48px;height:48px;object-fit:cover"><?php endif; ?></td>
                         <td><input type="text" class="hci-review-name" value="<?php echo esc_attr((string) ($entry['name'] ?? '')); ?>" style="width:100%"></td>
                         <td><?php echo esc_html(implode(' > ', (array) ($entry['category_names'] ?? array()))); ?></td>
@@ -1070,7 +1070,7 @@ final class HCI_Products {
                 duplicate: { text: 'تکراری ✕', color: '#d63638' },
                 error: { text: 'خطا ✕', color: '#d63638' },
                 partial: { text: 'ناقص ⚠', color: '#b26b00' },
-                processing: { text: 'در حال Import…', color: '#787c82' },
+                processing: { text: 'در حال وارد شدن…', color: '#787c82' },
                 queued: { text: 'در صف…', color: '#787c82' }
             };
 
@@ -1309,7 +1309,7 @@ final class HCI_Products {
             HCI_DB::STATUS_DUPLICATE => array('تکراری ✕', '#d63638'),
             HCI_DB::STATUS_ERROR => array('خطا ✕', '#d63638'),
             HCI_DB::STATUS_PARTIAL => array('ناقص ⚠', '#b26b00'),
-            HCI_DB::STATUS_PROCESSING => array('در حال Import…', '#787c82'),
+            HCI_DB::STATUS_PROCESSING => array('در حال وارد شدن…', '#787c82'),
             HCI_DB::STATUS_QUEUED => array('در صف…', '#787c82'),
         );
         if ($status === null || !isset($map[$status])) {

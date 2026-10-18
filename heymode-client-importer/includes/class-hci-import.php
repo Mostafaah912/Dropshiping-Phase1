@@ -142,7 +142,7 @@ final class HCI_Import {
 
         $existing_row = HCI_DB::get_map_row($source_product_id);
         if ($existing_row && $existing_row['import_status'] === HCI_DB::STATUS_IMPORTED) {
-            return array('success' => false, 'message' => 'این محصول قبلاً Import شده است.', 'duplicate' => true);
+            return array('success' => false, 'message' => 'این محصول قبلاً وارد فروشگاه شما شده است.', 'duplicate' => true);
         }
 
         // محصولی که مشتری قبلاً پاکش کرده، از صفر و با محصول تازه ساخته می‌شود.
@@ -263,7 +263,7 @@ final class HCI_Import {
         if ($dest_sku !== null && function_exists('wc_get_product_id_by_sku')) {
             $external_id = (int) wc_get_product_id_by_sku($dest_sku);
             if ($external_id > 0 && $external_id !== $existing_dest_id) {
-                return 'محصولی با همین کد (SKU) از قبل در فروشگاه شما هست و با این محصول یکی نیست.';
+                return 'محصولی با همین کد از قبل در فروشگاه شما هست و با این محصول یکی نیست.';
             }
         }
 
@@ -574,7 +574,7 @@ final class HCI_Import {
         if (!is_array($payload)) {
             $result = array(
                 'import_status' => HCI_DB::STATUS_ERROR,
-                'error_message' => 'اطلاعات محصول برای Import در دسترس نیست (Snapshot خالی یا نامعتبر).',
+                'error_message' => 'اطلاعات این محصول برای وارد شدن در دسترس نیست. دوباره آن را از فهرست محصولات انتخاب کنید.',
             );
             HCI_DB::save_import_result($source_product_id, $result);
             return $result;
@@ -802,7 +802,7 @@ final class HCI_Import {
         wp_delete_post($parent_id, true);
 
         foreach (array_values(array_unique(self::$run['images'])) as $image_id) {
-            if (!self::image_used_by_a_product((int) $image_id) && wp_delete_attachment((int) $image_id, true)) {
+            if (!self::attachment_in_use((int) $image_id) && wp_delete_attachment((int) $image_id, true)) {
                 $counts['images']++;
             }
         }
@@ -815,7 +815,7 @@ final class HCI_Import {
     }
 
     /** آیا هنوز محصول (یا تنوعی) این تصویر را به‌عنوان تصویر اصلی یا گالری دارد؟ */
-    private static function image_used_by_a_product(int $attachment_id): bool {
+    public static function attachment_in_use(int $attachment_id): bool {
         $candidates = (array) get_posts(array(
             'post_type' => array('product', 'product_variation'),
             'post_status' => 'any',

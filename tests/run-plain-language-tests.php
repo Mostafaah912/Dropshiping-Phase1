@@ -62,13 +62,13 @@ $GLOBALS['__test_options']['hci_sync_cursor_gmt'] = '2026-05-10 05:31:00';
 ob_start();
 HCI_Sync::render_page();
 $page = ob_get_clean();
-$visible = preg_replace('#<div id="hci-adv-box".*?</div>#s', '', $page);
+$visible = $page; // از مرحله ۵: حتی بخش بازشونده هم هیچ کلمه‌ی فنی ندارد (تست کامل در انتهای همین فایل)
 foreach (array('Sync Now', 'Cursor', 'Action Scheduler', 'WP-CLI', 'Cron', 'نوع اجرا') as $bad) {
-    test_assert(strpos($visible, $bad) === false, "کلمه فنی «{$bad}» در بخش عادی صفحه نیست");
+    test_assert(strpos($visible, $bad) === false, "کلمه فنی «{$bad}» در صفحه نیست");
 }
-test_assert(strpos($visible, 'UTC') === false, 'UTC در بخش عادی صفحه نیست');
-test_assert(strpos($page, 'بروزرسانی همین الان') !== false && strpos($page, 'تعداد محصولات وارد‌شده از هی‌مد') !== false, 'دکمه ساده و شمارش محصولات هست');
-test_assert(strpos($page, 'id="hci-adv-box" style="display:none') !== false, 'بخش پیشرفته پیش‌فرض بسته است');
+test_assert(strpos($visible, 'UTC') === false, 'UTC در صفحه نیست');
+test_assert(strpos($page, 'بروزرسانی همین الان') !== false && strpos($page, 'محصول از هی‌مد در فروشگاه شما') !== false, 'دکمه ساده و شمارش محصولات هست');
+test_assert(strpos($page, '<details class="hci-details">') !== false && strpos($page, '<details class="hci-details" open') === false, 'بخش «بیشتر بدانید» پیش‌فرض بسته است');
 
 test_section('مورد ۳ — پیام و صفحه پاک کردن اطلاعات');
 $msg = HCI_Admin::describe_reset_result(array('rows_cleared' => 48, 'queue_cleared' => 12, 'cache_cleared' => 3, 'selection_cleared' => 1));
@@ -79,7 +79,116 @@ ob_start(); $m->invoke(null); $tab = ob_get_clean();
 foreach (array('wp_hci_product_map', 'Action Scheduler', 'Transient', 'Rate Limit', 'Cursor') as $bad) {
     test_assert(strpos($tab, $bad) === false, "کلمه فنی «{$bad}» در صفحه پاک کردن نیست");
 }
-test_assert(strpos($tab, 'پاک کردن اطلاعات ثبت‌شده در این پلاگین') !== false && strpos($tab, 'قابل بازگشت نیست') !== false, 'عنوان و هشدار مطابق متن درخواستی');
+// صفحه در مرحله ۵ بازطراحی شد: دو کارت جدا با عنوان‌های تازه.
+test_assert(strpos($tab, 'شروع دوباره (بی‌خطر)') !== false && strpos($tab, 'برگشت ندارد') !== false, 'عنوان‌ها و هشدار مطابق طراحی تازه');
+
+
+// ============================================================================
+// مرحله ۵ — هیچ کلمه‌ی فنی/انگلیسی در متنِ نمایش‌داده‌شده‌ی هیچ‌کدام از صفحه‌ها نیست
+// ============================================================================
+test_section('مرحله ۵ — رندر همه‌ی صفحه‌ها و بررسی کلمات ممنوع، راست‌به‌چپ، ارقام فارسی و تاریخ شمسی');
+
+const PL_FORBIDDEN = array(
+    'Import', 'Draft', 'Cursor', 'Transient', 'UTC', 'API', 'Cron', 'WP-CLI', 'wp hci', 'Sync', 'Retry', 'SKU', 'Variation',
+    'hmp_price', 'final_price', 'README', 'Uncategorized', 'Action Scheduler', 'Rate Limit', 'Snapshot', 'wp_hci', 'cd /path', 'shell', 'Publish', 'Pending',
+);
+
+/** متنی که کاربر می‌بیند: متن عادی + title/placeholder/aria-label + رشته‌های فارسی داخل اسکریپت‌ها. */
+function pl_visible_text(string $html): string {
+    $out = array();
+    if (preg_match_all('#<script\b[^>]*>(.*?)</script>#si', $html, $m)) {
+        foreach ($m[1] as $js) {
+            if (preg_match_all('/([\'"])((?:(?!\1)[^\\\\\n]|\\\\.)*?)\1/u', $js, $lit)) {
+                foreach ($lit[2] as $text) {
+                    if (preg_match('/[\x{0600}-\x{06FF}]/u', $text)) { $out[] = $text; }
+                }
+            }
+        }
+    }
+    $body = preg_replace('#<(script|style)\b[^>]*>.*?</\1>#si', ' ', $html) ?? $html;
+    if (preg_match_all('/\b(?:title|placeholder|aria-label|alt)="([^"]*)"/u', $body, $attr)) {
+        $out = array_merge($out, $attr[1]);
+    }
+    $out[] = html_entity_decode(strip_tags($body), ENT_QUOTES, 'UTF-8');
+    return implode("\n", $out);
+}
+
+function pl_check_page(string $label, string $html, bool $expect_rtl = true): void {
+    $text = pl_visible_text($html);
+    $bad = array();
+    foreach (PL_FORBIDDEN as $word) {
+        if (stripos($text, $word) !== false) { $bad[] = $word; if (getenv('PL_DEBUG')) { preg_match('/.{0,40}' . preg_quote($word, '/') . '.{0,40}/ius', $text, $mm); fwrite(STDERR, "[$label] «$word»: " . ($mm[0] ?? '') . "\n"); } }
+    }
+    test_assert($bad === array(), "[$label] هیچ کلمه‌ی ممنوعی در متن نمایش‌داده‌شده نیست" . ($bad ? ' — پیدا شد: ' . implode('، ', $bad) : ''));
+    if ($expect_rtl) {
+        test_assert(strpos($html, 'dir="rtl"') !== false, "[$label] صفحه راست‌به‌چپ است (dir=rtl)");
+    }
+    $plain = preg_replace('#<(script|style)\b[^>]*>.*?</\1>#si', ' ', $html) ?? $html;
+    $plain = html_entity_decode(strip_tags($plain), ENT_QUOTES, 'UTF-8');
+    preg_match_all('/.{0,25}[0-9]+.{0,10}/us', preg_replace('/\s+/u', ' ', $plain) ?? $plain, $digits);
+    test_assert(count($digits[0]) === 0, "[$label] عددهای متن نمایش‌داده‌شده فارسی‌اند (رقم لاتین پیدا نشد)" . ($digits[0] ? ' — نمونه: «' . implode('» «', array_slice($digits[0], 0, 4)) . '»' : ''));
+    test_assert(!preg_match('/v\s?0\.\d|نسخه\s*[۰-۹.]+\s*—|— v/u', (string) preg_replace('#<p class="hci-footer">.*?</p>#su', '', $html)), "[$label] شماره‌ی نسخه در عنوان یا بالای صفحه نیست");
+}
+
+function pl_render(callable $fn): string { ob_start(); $fn(); return (string) ob_get_clean(); }
+
+// داده‌های نمونه
+hci_test_reset_wc_fakes();
+$wpdb = hci_test_create_product_map_db();
+$GLOBALS['wpdb'] = $wpdb;
+$GLOBALS['__test_options'] = array();
+$GLOBALS['__test_current_user_id'] = 4;
+HCI_Pricing::save(5000.0, 10.0, 'draft');
+update_option('hci_conn_source_url', 'https://wholesale.heymode.ir/?rest_route=/hmw/v1', false);
+update_option('hci_conn_key', 'K', false);
+update_option('hci_conn_state', array('status' => 'connected', 'checked_at' => time()), false);
+$tz_now = time();
+update_option('hci_sync_cursor_gmt', gmdate('Y-m-d H:i:s', $tz_now - 3600), false);
+update_option('hci_sync_history', array(
+    array('started_at' => gmdate('Y-m-d H:i:s', $tz_now - 3600), 'finished_at' => gmdate('Y-m-d H:i:s', $tz_now - 3500), 'kind' => 'scheduled', 'success' => true, 'checked' => 40, 'price_updated' => 3, 'stock_updated' => 2, 'deactivated' => 1, 'errors' => 0, 'cursor_advanced' => true, 'message' => ''),
+    array('started_at' => gmdate('Y-m-d H:i:s', $tz_now - 86400), 'finished_at' => gmdate('Y-m-d H:i:s', $tz_now - 86300), 'kind' => 'retry', 'success' => false, 'checked' => 0, 'price_updated' => 0, 'stock_updated' => 0, 'deactivated' => 0, 'errors' => 1, 'cursor_advanced' => false, 'message' => 'دریافت تغییرات از هی‌مد ناموفق بود: پاسخ سرور هی‌مد: HTTP 502 — Bad Gateway', 'error_samples' => array('cURL error 28')),
+    array('started_at' => gmdate('Y-m-d H:i:s', $tz_now - 90000), 'kind' => 'reconcile', 'success' => true, 'checked' => 12, 'price_updated' => 0, 'stock_updated' => 0, 'deactivated' => 0, 'errors' => 2, 'cursor_advanced' => false, 'message' => ''),
+    array('started_at' => gmdate('Y-m-d H:i:s', $tz_now - 95000), 'kind' => 'manual', 'success' => false, 'deferred' => true, 'checked' => 0, 'errors' => 0, 'message' => 'هی‌مد همین الان در حال هماهنگی داده‌هاست؛ چند دقیقه بعد دوباره امتحان می‌شود.'),
+), false);
+update_option('hci_last_sync_summary', array('success' => true, 'checked' => 40, 'price_updated' => 3, 'stock_updated' => 2, 'deactivated' => 1, 'errors' => 0), false);
+$GLOBALS['__fake_as_single_actions'][] = array('timestamp' => $tz_now + 86400, 'hook' => 'hci_daily_sync_slot', 'args' => array(), 'group' => 'hci-sync');
+
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'connection');
+$conn = pl_render(fn () => HCI_Admin::render_page());
+$_GET['tab'] = 'pricing';
+$pricing = pl_render(fn () => HCI_Admin::render_page());
+$_GET['tab'] = 'reset';
+$reset = pl_render(fn () => HCI_Admin::render_page());
+$_GET = array();
+$sync = pl_render(fn () => HCI_Sync::render_page());
+
+pl_check_page('تب اتصال', $conn);
+pl_check_page('تب قیمت‌گذاری', $pricing);
+pl_check_page('تب پاک‌سازی', $reset);
+pl_check_page('صفحه بروزرسانی', $sync);
+test_assert(strpos($pricing, '<h1 class="hci-title">هی‌مد — وارد کردن محصول</h1>') !== false, 'عنوان صفحه فارسی و ساده است');
+test_assert(preg_match('/۲[۰-۹]? (فروردین|اردیبهشت|خرداد|تیر|مرداد|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند) ۱۴\d\d، ساعت/u', pl_visible_text($sync)) === 1 || preg_match('/(امروز|دیروز|فردا) ساعت/u', pl_visible_text($sync)) === 1, 'تاریخ‌ها شمسی (یا امروز/دیروز/فردا) نمایش داده می‌شوند');
+test_assert(preg_match('/(فروردین|اردیبهشت|خرداد|تیر|مرداد|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند) ۱۴\d\d، ساعت/u', preg_replace('/\s+/u', ' ', strip_tags($sync))) === 1, 'جدول تاریخچه تاریخ شمسی کامل دارد');
+test_assert(strpos($sync, 'Bad Gateway') === false && strpos($sync, 'cURL') === false && strpos($sync, 'HTTP 502') === false, 'پیام خام خطای فنی هرگز نمایش داده نمی‌شود');
+
+// صفحه‌ی محصولات پلاگین و بازبینی
+$entry = static fn (int $id, string $name, string $type = 'simple'): array => array(
+    'source_product_id' => $id, 'name' => $name, 'short_description' => 'توضیح کوتاه', 'sku' => 'hmp-' . $id, 'price' => '120000', 'stock_quantity' => 5, 'stock_status' => 'instock',
+    'category_names' => array('تینت لب'), 'image_url' => null, 'featured_image' => null, 'images' => array(), 'product_type' => $type, 'is_active' => true,
+    'variations' => $type === 'variable' ? array(array('variation_id' => $id * 10 + 1, 'attributes' => array(array('name' => 'رنگ', 'option' => '۱')), 'price' => '130000', 'stock_quantity' => 2, 'stock_status' => 'instock', 'sku' => null)) : array(),
+);
+set_transient('hci_products_cache', array($entry(21, 'رژ لب'), $entry(22, 'تینت متغیر', 'variable'), $entry(23, 'کرم')), 600);
+$wpdb->insert('wp_hci_product_map', array('source_product_id' => 23, 'import_status' => 'partial', 'error_message' => 'بعضی تنوع‌های این محصول ساخته نشد؛ برای همین محصول به فروشگاه شما اضافه نشد. دوباره تلاش کنید.', 'created_at' => '2026-01-01 00:00:00', 'updated_at' => '2026-01-01 00:00:00'));
+$wpdb->insert('wp_hci_product_map', array('source_product_id' => 21, 'import_status' => 'error', 'error_message' => 'x', 'created_at' => '2026-01-01 00:00:00', 'updated_at' => '2026-01-01 00:00:00'));
+set_transient('hci_selection_4', array('21' => $entry(21, 'رژ لب'), '22' => $entry(22, 'تینت متغیر', 'variable'), '23' => $entry(23, 'کرم')), 1800);
+$_GET = array('page' => 'heymode-client-importer-products');
+$grid = pl_render(fn () => HCI_Products::render_grid_page());
+$_GET = array('page' => 'heymode-client-importer-review');
+$review = pl_render(fn () => HCI_Products::render_review_page());
+$_GET = array();
+test_assert(strpos($grid, 'hci-grid-form') !== false && strpos($review, 'data-id="21"') !== false, 'صفحه‌ی محصولات و بازبینی واقعاً رندر شدند (نه صفحه‌ی خطا)');
+pl_check_page('صفحه محصولات', $grid);
+pl_check_page('صفحه بازبینی و وارد کردن', $review);
 
 echo "\n=== جمع‌بندی ===\nPASS: {$GLOBALS['__test_passes']}\nFAIL: {$GLOBALS['__test_failures']}\n";
 exit($GLOBALS['__test_failures'] > 0 ? 1 : 0);

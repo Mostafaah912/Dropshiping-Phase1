@@ -72,8 +72,9 @@ test_assert(count(HCI_Sync::get_history()) === 30, 'فقط ۳۰ اجرای آخ�
 ob_start();
 HCI_Sync::render_page();
 $html = (string) ob_get_clean();
-test_assert(strpos($html, 'hci-adv-box') !== false && strpos($html, 'hci-history-table') !== false, 'جدول تاریخچه داخل بخش «تنظیمات پیشرفته» رندر می‌شود');
-test_assert(preg_match('/id="hci-adv-box"[^>]*display:none/', $html) === 1 && strpos($html, 'hci-history-table') > strpos($html, 'hci-adv-box'), 'و به‌طور پیش‌فرض پنهان است');
+// طراحی جدید (مرحله ۵): بخش «بیشتر بدانید» یک <details> بسته است (بدون attribute open) و جدول داخل آن است.
+test_assert(strpos($html, '<details class="hci-details">') !== false && strpos($html, 'hci-history-table') !== false && strpos($html, 'بیشتر بدانید') !== false, 'جدول تاریخچه داخل بخش «بیشتر بدانید» رندر می‌شود');
+test_assert(strpos($html, '<details class="hci-details">') !== false && strpos($html, '<details class="hci-details" open') === false && strpos($html, 'hci-history-table') > strpos($html, '<details class="hci-details">'), 'و به‌طور پیش‌فرض بسته است');
 
 // ----------------------------------------------------------------------------
 test_section('مبدا — چند Full Sync آخر');

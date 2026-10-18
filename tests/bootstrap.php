@@ -17,6 +17,7 @@ define('DAY_IN_SECONDS', 86400);
 define('HMW_VERSION', '1.9.2-test');
 define('HMW_TIMEZONE', 'Asia/Tehran');
 define('HCI_VERSION', '0.5.1-test');
+define('HCI_URL', 'https://client-test-site.invalid/wp-content/plugins/heymode-client-importer/');
 
 // ---------------------------------------------------------------------------
 // توابع عمومی WordPress (حداقلی، فقط آنچه فایل‌های production واقعاً صدا می‌زنند)
@@ -323,6 +324,10 @@ function wp_safe_remote_get(string $url, array $args = array()) {
     }
     return new WP_Error('http_request_failed', 'no responder');
 }
+
+$GLOBALS['__test_enqueued'] = array();
+function wp_enqueue_style(string $handle, string $src = '', array $deps = array(), $ver = false): void { $GLOBALS['__test_enqueued'][] = array('style', $handle, $src); }
+function wp_enqueue_script(string $handle, string $src = '', array $deps = array(), $ver = false, $in_footer = false): void { $GLOBALS['__test_enqueued'][] = array('script', $handle, $src); }
 
 function home_url(string $path = ''): string {
     return ($GLOBALS['__test_home_url'] ?? 'https://client-shop.example') . $path;
@@ -1136,6 +1141,7 @@ require_once HCI_REPO_ROOT . '/includes/class-hci-db.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-connection.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-source-client.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-pricing.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-ui.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-products.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-import.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-sync.php';

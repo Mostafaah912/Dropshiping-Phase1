@@ -68,7 +68,11 @@ final class HCI_Admin {
         );
     }
 
-    private const TABS = array('connection' => 'اتصال', 'pricing' => 'قیمت‌گذاری', 'reset' => 'پاک‌سازی');
+    private const TAB_TITLES = array(
+        'connection' => array('اتصال به هی‌مد', 'برقراری اتصال سایت شما با هی‌مد'),
+        'pricing' => array('قیمت فروش چطور حساب شود؟', 'قیمت هی‌مد را مبنا می‌گیریم، یک مبلغ اضافه می‌کنیم و بعد درصد سودتان را روی آن می‌گذاریم.'),
+        'reset' => array('پاک‌سازی', 'از اینجا می‌توانید از نو شروع کنید یا محصولات واردشده را حذف کنید.'),
+    );
 
     public static function render_page(): void {
         if (!current_user_can(self::CAPABILITY)) {
@@ -76,17 +80,15 @@ final class HCI_Admin {
         }
 
         $tab = isset($_GET['tab']) ? sanitize_key(wp_unslash($_GET['tab'])) : 'connection';
-        if (!isset(self::TABS[$tab])) {
+        if (!isset(self::TAB_TITLES[$tab])) {
             $tab = 'connection';
         }
-
-        $base_url = admin_url('admin.php?page=heymode-client-importer');
         $notice = isset($_GET['hci_notice']) ? sanitize_key(wp_unslash($_GET['hci_notice'])) : '';
 
-        HCI_UI::page_open('هی‌مد — وارد کردن محصول');
+        [$title, $lead] = self::TAB_TITLES[$tab];
+        HCI_UI::page_open($title, $lead, $tab, $tab === 'pricing' ? 'فرمول قیمت‌گذاری' : '');
         self::render_cleanup_notice();
         self::render_notice($notice);
-        HCI_UI::tabs(self::TABS, $tab, $base_url);
 
         if ($tab === 'pricing') {
             self::render_pricing_tab();
@@ -98,32 +100,37 @@ final class HCI_Admin {
         HCI_UI::page_close();
     }
 
+    /** پیام داخل صفحه با آیکون و نقش مناسب. */
+    private static function note(string $kind, string $message, string $icon, bool $alert = false): string {
+        return '<div class="hci-note hci-note--' . esc_attr($kind) . '" role="' . ($alert ? 'alert' : 'status') . '">' . HCI_UI::icon($icon) . '<div>' . $message . '</div></div>';
+    }
+
     private static function render_notice(string $notice): void {
         if ($notice === 'connection_checked') {
-            echo '<div class="hci-note hci-note--info" role="status">اتصال دوباره بررسی شد.</div>';
+            echo self::note('info', 'اتصال دوباره بررسی شد.', 'info');
         } elseif ($notice === 'pricing_saved') {
-            echo '<div class="hci-note hci-note--ok" role="status">تنظیمات ذخیره شد.</div>';
+            echo self::note('ok', 'تنظیمات ذخیره شد.', 'check_circle');
         } elseif ($notice === 'pricing_invalid') {
             $form = get_transient('hci_pricing_form_' . get_current_user_id());
             $errors = is_array($form) ? (array) ($form['errors'] ?? array()) : array();
-            echo '<div class="hci-note hci-note--error" role="alert"><strong>تنظیمات ذخیره نشد.</strong><ul>';
+            $items = '';
             foreach ($errors as $error) {
-                echo '<li>' . esc_html((string) $error) . '</li>';
+                $items .= '<li>' . esc_html((string) $error) . '</li>';
             }
-            echo '</ul></div>';
+            echo self::note('error', '<strong>تنظیمات ذخیره نشد.</strong><ul>' . $items . '</ul>', 'error', true);
         } elseif ($notice === 'data_reset') {
             $reset_result = get_transient('hci_reset_result_' . get_current_user_id());
             delete_transient('hci_reset_result_' . get_current_user_id());
             $reset_result = is_array($reset_result) ? $reset_result : array();
-            echo '<div class="hci-note hci-note--ok" role="status">' . esc_html(self::describe_reset_result($reset_result)) . '</div>';
+            echo self::note('ok', esc_html(self::describe_reset_result($reset_result)), 'check_circle');
             // انتخاب‌های محلی مرورگر (صفحه محصولات) هم پاک می‌شود تا چک‌باکس‌های قدیمی دوباره تیک‌خورده دیده نشوند.
             echo '<script>try { localStorage.removeItem("hci_selection_v1_' . (int) get_current_user_id() . '"); } catch (e) {}</script>';
         } elseif ($notice === 'imported_deleted') {
             $result = get_transient('hci_reset_result_' . get_current_user_id());
             delete_transient('hci_reset_result_' . get_current_user_id());
-            echo '<div class="hci-note hci-note--ok" role="status">' . esc_html(self::describe_delete_result(is_array($result) ? $result : array())) . '</div>';
+            echo self::note('ok', esc_html(self::describe_delete_result(is_array($result) ? $result : array())), 'check_circle');
         } elseif ($notice === 'delete_confirm_mismatch') {
-            echo '<div class="hci-note hci-note--error" role="alert">کلمه‌ی «' . esc_html(self::DELETE_CONFIRM_WORD) . '» را درست ننوشتید، برای همین هیچ محصولی پاک نشد.</div>';
+            echo self::note('error', 'کلمه‌ی «' . esc_html(self::DELETE_CONFIRM_WORD) . '» را درست ننوشتید، برای همین هیچ محصولی پاک نشد.', 'error', true);
         }
     }
 
@@ -131,7 +138,7 @@ final class HCI_Admin {
     public static function render_cleanup_notice(): void {
         $message = HCI_Import::pop_cleanup_notice();
         if ($message !== null) {
-            echo '<div class="hci-note hci-note--warn" role="status">' . esc_html($message) . '</div>';
+            echo self::note('warn', esc_html($message), 'warning');
         }
     }
 
@@ -139,19 +146,22 @@ final class HCI_Admin {
         // باز شدن صفحه وقتی وصل نیست: تلاش خودکار (حداکثر هر ۱۰ دقیقه).
         HCI_Connection::refresh_on_page_open();
         $info = HCI_Connection::describe();
+        $status = HCI_Connection::status();
+        $kind = $info['ok'] ? 'ok' : ($status === HCI_Connection::STATUS_UNREACHABLE ? 'warn' : 'bad');
+        $icon = $info['ok'] ? 'check_circle' : ($status === HCI_Connection::STATUS_UNREACHABLE ? 'warning' : ($status === HCI_Connection::STATUS_DISABLED ? 'block' : 'error'));
         ?>
-        <section class="hci-panel" aria-labelledby="hci-conn-title">
-            <h2 id="hci-conn-title">اتصال به هی‌مد</h2>
-            <p class="hci-note <?php echo $info['ok'] ? 'hci-note--ok' : 'hci-note--error'; ?>" style="margin:0 0 12px">
-                <strong><?php echo $info['ok'] ? '✓ ' : '✕ '; ?><?php echo esc_html($info['headline']); ?></strong>
+        <section class="hci-status hci-status--<?php echo esc_attr($kind); ?>" aria-labelledby="hci-conn-title">
+            <div class="hci-status__icon"><?php echo HCI_UI::icon($icon); ?></div>
+            <div class="hci-status__body">
+                <h2 class="hci-status__title" id="hci-conn-title"><?php echo esc_html($info['headline']); ?></h2>
                 <?php if ($info['reason'] !== '') : ?>
-                    <br><?php echo esc_html($info['reason']); ?>
+                    <div class="hci-status__lines"><p><?php echo esc_html($info['reason']); ?></p></div>
                 <?php endif; ?>
-            </p>
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+            </div>
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="hci-status__action">
                 <input type="hidden" name="action" value="hci_recheck_connection">
                 <?php wp_nonce_field('hci_recheck_connection'); ?>
-                <button type="submit" class="button button-primary">بررسی دوباره</button>
+                <button type="submit" class="hci-btn hci-btn--primary"><?php echo HCI_UI::icon('refresh'); ?>بررسی دوباره</button>
             </form>
         </section>
         <?php
@@ -170,63 +180,79 @@ final class HCI_Admin {
         $default_status = $form ? (string) ($form['raw']['default_status'] ?? 'draft') : HCI_Pricing::get_default_post_status();
 
         $sample = 100000;
-        $calc = HCI_Pricing::explain((float) $sample, (float) (HCI_UI::parse_number($fixed_text) ?? 0), (float) (HCI_UI::parse_number($percent_text) ?? 0));
-        $percent_shown = HCI_UI::number(HCI_UI::parse_number($percent_text) ?? 0, 0);
+        $fixed_value = (float) (HCI_UI::parse_number($fixed_text) ?? 0);
+        $percent_value = (float) (HCI_UI::parse_number($percent_text) ?? 0);
+        $calc = HCI_Pricing::explain((float) $sample, $fixed_value, $percent_value);
+        $percent_shown = HCI_UI::number($percent_value, 0);
         ?>
-        <p class="hci-lead">قیمت فروش محصولات در سایت شما چطور حساب شود؟</p>
-        <p class="hci-formula">قیمت فروش = (قیمت هی‌مد + مبلغ اضافه) و بعد درصد سود روی آن</p>
+        <p class="hci-formula"><?php echo HCI_UI::icon('info'); ?>قیمت فروش = (قیمت هی‌مد + مبلغ اضافه) و بعد درصد سود روی آن</p>
 
-        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="hci-panel" novalidate>
-            <input type="hidden" name="action" value="hci_save_pricing">
-            <?php wp_nonce_field('hci_save_pricing'); ?>
+        <div class="hci-grid-2">
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="hci-panel" novalidate>
+                <input type="hidden" name="action" value="hci_save_pricing">
+                <?php wp_nonce_field('hci_save_pricing'); ?>
+                <div class="hci-panel__head"><h2 class="hci-panel__title"><?php echo HCI_UI::icon('tune'); ?>قوانین محاسبه و ورود</h2></div>
 
-            <div class="hci-field">
-                <label for="hci_fixed_amount">مبلغ اضافه (تومان)</label>
-                <input type="text" inputmode="decimal" id="hci_fixed_amount" name="fixed_amount" value="<?php echo esc_attr($fixed_text); ?>" aria-describedby="hci_fixed_help" autocomplete="off">
-                <p class="hci-help" id="hci_fixed_help">هزینه‌ای که به قیمت هر محصول اضافه می‌شود، مثلاً هزینه‌ی بسته‌بندی. اگر نمی‌خواهید، ۰ بنویسید.</p>
-            </div>
+                <div class="hci-field">
+                    <label for="hci_fixed_amount">مبلغ اضافه (تومان)</label>
+                    <input type="text" inputmode="decimal" id="hci_fixed_amount" name="fixed_amount" value="<?php echo esc_attr($fixed_text); ?>" aria-describedby="hci_fixed_help" autocomplete="off">
+                    <p class="hci-help" id="hci_fixed_help">هزینه‌ای که به قیمت هر محصول اضافه می‌شود، مثلاً هزینه‌ی بسته‌بندی. اگر نمی‌خواهید، ۰ بنویسید.</p>
+                </div>
 
-            <div class="hci-field">
-                <label for="hci_percent">درصد سود</label>
-                <input type="text" inputmode="decimal" id="hci_percent" name="percent" value="<?php echo esc_attr($percent_text); ?>" aria-describedby="hci_percent_help" autocomplete="off">
-                <p class="hci-help" id="hci_percent_help">این درصد روی قیمت (بعد از اضافه شدن مبلغ اضافه) حساب می‌شود. مثلاً ۱۰ یعنی ده درصد.</p>
-            </div>
+                <div class="hci-field">
+                    <label for="hci_percent">درصد سود</label>
+                    <input type="text" inputmode="decimal" id="hci_percent" name="percent" value="<?php echo esc_attr($percent_text); ?>" aria-describedby="hci_percent_help" autocomplete="off">
+                    <p class="hci-help" id="hci_percent_help">این درصد روی قیمت (بعد از اضافه شدن مبلغ اضافه) حساب می‌شود. مثلاً ۱۰ یعنی ده درصد.</p>
+                </div>
 
-            <div class="hci-field">
-                <label for="hci_default_status">وضعیت محصول بعد از وارد شدن</label>
-                <select id="hci_default_status" name="default_status" aria-describedby="hci_status_help">
-                    <option value="draft" <?php selected($default_status, 'draft'); ?>>پیش‌نویس (نمایش داده نمی‌شود تا خودتان منتشر کنید)</option>
-                    <option value="publish" <?php selected($default_status, 'publish'); ?>>منتشر شده (فوراً در فروشگاه دیده می‌شود)</option>
-                </select>
-                <p class="hci-help" id="hci_status_help">محصولی که ناقص وارد شود، در هر حالت منتشر نمی‌شود.</p>
-            </div>
+                <div class="hci-field">
+                    <label for="hci_default_status">وضعیت محصول بعد از وارد شدن</label>
+                    <div class="hci-select">
+                        <select id="hci_default_status" name="default_status" aria-describedby="hci_status_help">
+                            <option value="draft" <?php selected($default_status, 'draft'); ?>>پیش‌نویس (نمایش داده نمی‌شود تا خودتان منتشر کنید)</option>
+                            <option value="publish" <?php selected($default_status, 'publish'); ?>>منتشر شده (فوراً در فروشگاه دیده می‌شود)</option>
+                        </select>
+                        <?php echo HCI_UI::icon('expand_more'); ?>
+                    </div>
+                    <p class="hci-help" id="hci_status_help">محصولی که ناقص وارد شود، در هر حالت منتشر نمی‌شود.</p>
+                </div>
 
-            <div class="hci-field">
-                <label class="hci-check" for="hci_apply_categories">
-                    <input type="checkbox" id="hci_apply_categories" name="apply_categories" value="1" aria-describedby="hci_cat_help" <?php checked(HCI_Import::should_apply_categories()); ?>>
-                    <span>دسته‌بندی‌های هی‌مد در فروشگاه من ساخته شود</span>
-                </label>
-                <p class="hci-help" id="hci_cat_help">اگر خاموش باشد، محصولات در دسته‌ی «دسته‌بندی نشده» قرار می‌گیرند.</p>
-            </div>
+                <div class="hci-switch-row">
+                    <div class="hci-switch-row__text">
+                        <label class="hci-switch-row__title" for="hci_apply_categories">دسته‌بندی‌های هی‌مد در فروشگاه من ساخته شود</label>
+                        <p class="hci-help" id="hci_cat_help">اگر خاموش باشد، محصولات در دسته‌ی «دسته‌بندی نشده» قرار می‌گیرند.</p>
+                    </div>
+                    <span class="hci-switch">
+                        <input type="checkbox" id="hci_apply_categories" name="apply_categories" value="1" role="switch" aria-describedby="hci_cat_help" <?php checked(HCI_Import::should_apply_categories()); ?>>
+                        <span class="hci-switch__track"></span><span class="hci-switch__thumb"></span>
+                    </span>
+                </div>
 
-            <button type="submit" class="button button-primary">ذخیره تنظیمات</button>
-        </form>
+                <button type="submit" class="hci-btn hci-btn--primary"><?php echo HCI_UI::icon('save'); ?>ذخیره تنظیمات</button>
+            </form>
 
-        <section class="hci-panel hci-preview" aria-labelledby="hci-preview-title">
-            <h2 id="hci-preview-title">ببینید قیمت چطور می‌شود</h2>
-            <div class="hci-field">
-                <label for="hci_sample_price">اگر قیمت محصول در هی‌مد این‌قدر باشد (تومان)</label>
-                <input type="text" inputmode="decimal" id="hci_sample_price" value="<?php echo esc_attr((string) $sample); ?>" autocomplete="off">
-            </div>
-            <p class="hci-help" style="margin:0">قیمت فروش در سایت شما:</p>
-            <p class="hci-preview__result" id="hci_preview_result" aria-live="polite"><?php echo esc_html(HCI_UI::number($calc['final']) . ' تومان'); ?></p>
-            <ol class="hci-steps" id="hci_preview_steps" style="list-style:none">
-                <li><?php echo esc_html(HCI_UI::number($calc['base']) . ' + ' . HCI_UI::number($calc['fixed']) . ' = ' . HCI_UI::number($calc['subtotal']) . ' تومان'); ?></li>
-                <li><?php echo esc_html($percent_shown . '٪ سود روی ' . HCI_UI::number($calc['subtotal']) . ' = ' . HCI_UI::number($calc['profit']) . ' تومان'); ?></li>
-                <li><?php echo esc_html(HCI_UI::number($calc['subtotal']) . ' + ' . HCI_UI::number($calc['profit']) . ' = ' . HCI_UI::number($calc['final']) . ' تومان'); ?></li>
-            </ol>
-            <p class="hci-help">قیمت به نزدیک‌ترین تومان گرد می‌شود.</p>
-        </section>
+            <section class="hci-panel hci-preview" aria-labelledby="hci-preview-title">
+                <div class="hci-panel__head">
+                    <h2 class="hci-panel__title" id="hci-preview-title"><?php echo HCI_UI::icon('visibility'); ?>ببینید قیمت چطور می‌شود</h2>
+                    <span class="hci-chip hci-chip--ok">محاسبه‌ی زنده</span>
+                </div>
+                <div class="hci-field hci-field--sample">
+                    <label for="hci_sample_price">اگر قیمت محصول در هی‌مد این‌قدر باشد (تومان)</label>
+                    <input type="text" inputmode="decimal" id="hci_sample_price" value="<?php echo esc_attr((string) $sample); ?>" autocomplete="off">
+                </div>
+                <div class="hci-result">
+                    <p class="hci-result__label">قیمت فروش در سایت شما:</p>
+                    <p class="hci-result__num" id="hci_preview_result" aria-live="polite"><?php echo esc_html(HCI_UI::number($calc['final']) . ' تومان'); ?></p>
+                </div>
+                <p class="hci-help" style="margin:0 0 8px">مراحل محاسبه:</p>
+                <ol class="hci-steps" id="hci_preview_steps">
+                    <li><span><span class="hci-steps__n"><?php echo esc_html(HCI_UI::digits('1')); ?></span>قیمت هی‌مد</span><span class="hci-steps__sum"><?php echo esc_html(HCI_UI::number($calc['base']) . ' تومان'); ?></span></li>
+                    <li><span><span class="hci-steps__n"><?php echo esc_html(HCI_UI::digits('2')); ?></span><span id="hci_step2_label"><?php echo esc_html('با مبلغ اضافه (+ ' . HCI_UI::number($calc['fixed']) . ')'); ?></span></span><span class="hci-steps__sum"><?php echo esc_html(HCI_UI::number($calc['subtotal']) . ' تومان'); ?></span></li>
+                    <li><span><span class="hci-steps__n"><?php echo esc_html(HCI_UI::digits('3')); ?></span><span id="hci_step3_label"><?php echo esc_html('با ' . $percent_shown . '٪ سود (+ ' . HCI_UI::number($calc['profit']) . ')'); ?></span></span><span class="hci-steps__sum"><?php echo esc_html(HCI_UI::number($calc['final']) . ' تومان'); ?></span></li>
+                </ol>
+                <p class="hci-help">قیمت به نزدیک‌ترین تومان گرد می‌شود.</p>
+            </section>
+        </div>
         <?php
     }
 
@@ -267,41 +293,56 @@ final class HCI_Admin {
     private static function render_reset_tab(): void {
         $count = self::count_plugin_created_products();
         ?>
-        <p class="hci-lead">اینجا می‌توانید اطلاعات هی‌مد را پاک کنید. دو کار کاملاً جدا هست؛ هرکدام دکمه‌ی خودش را دارد.</p>
-
         <section class="hci-panel" aria-labelledby="hci-reset-title">
-            <h2 id="hci-reset-title">شروع دوباره (بی‌خطر)</h2>
-            <p><strong>چه چیزی پاک می‌شود:</strong></p>
-            <ul style="list-style:disc;margin:0 22px 10px 0">
-                <li>فهرستی که هی‌مد از محصولات واردشده نگه داشته</li>
-                <li>انتخاب‌های نیمه‌کاره‌ی شما و محصولاتی که در صف وارد شدن بودند</li>
-                <li>فهرست ذخیره‌شده‌ی محصولات هی‌مد (دوباره از هی‌مد گرفته می‌شود)</li>
-            </ul>
-            <p><strong>چه چیزی دست نمی‌خورد:</strong> همه‌ی محصولات فعلی فروشگاه شما، و تنظیمات اتصال و قیمت‌گذاری.</p>
-            <p><strong>نتیجه‌اش:</strong> بعد از این، هی‌مد دیگر محصولات قبلی را «واردشده از هی‌مد» نمی‌شناسد؛ برای همین قیمت و موجودی آن‌ها خودکار بروزرسانی نمی‌شود. اگر همان محصول را دوباره وارد کنید و کدش در فروشگاه شما باشد، هی‌مد اجازه نمی‌دهد دوباره ساخته شود؛ محصولاتِ بدون کد ممکن است دوباره ساخته شوند.</p>
+            <div class="hci-panel__head">
+                <h2 class="hci-panel__title" id="hci-reset-title"><?php echo HCI_UI::icon('refresh'); ?>شروع دوباره (بی‌خطر)</h2>
+                <span class="hci-chip hci-chip--ok"><?php echo HCI_UI::icon('shield'); ?>بی‌خطر</span>
+            </div>
+            <div class="hci-cols-2">
+                <div class="hci-box">
+                    <h3>چه چیزی پاک می‌شود؟</h3>
+                    <ul class="hci-list">
+                        <li>فهرستی که هی‌مد از محصولات واردشده نگه داشته</li>
+                        <li>انتخاب‌های نیمه‌کاره‌ی شما و محصولاتی که در صف وارد شدن بودند</li>
+                        <li>فهرست ذخیره‌شده‌ی محصولات هی‌مد (دوباره از هی‌مد گرفته می‌شود)</li>
+                    </ul>
+                </div>
+                <div class="hci-box hci-box--ok">
+                    <h3><?php echo HCI_UI::icon('check_circle'); ?>چه چیزی دست نمی‌خورد؟</h3>
+                    <ul class="hci-list">
+                        <li>همه‌ی محصولات فعلی فروشگاه شما</li>
+                        <li>تنظیمات اتصال و قیمت‌گذاری</li>
+                    </ul>
+                </div>
+            </div>
+            <div class="hci-note hci-note--info"><?php echo HCI_UI::icon('help'); ?><div><strong>نتیجه‌اش:</strong> بعد از این، هی‌مد دیگر محصولات قبلی را «واردشده از هی‌مد» نمی‌شناسد؛ برای همین قیمت و موجودی آن‌ها خودکار بروزرسانی نمی‌شود. اگر همان محصول را دوباره وارد کنید و کدش در فروشگاه شما باشد، هی‌مد اجازه نمی‌دهد دوباره ساخته شود؛ محصولاتِ بدون کد ممکن است دوباره ساخته شوند.</div></div>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" onsubmit="return confirm('فهرست محصولات واردشده و صف وارد کردن پاک شود؟ محصولات فروشگاه شما دست نمی‌خورد.');">
                 <input type="hidden" name="action" value="hci_reset_data">
                 <?php wp_nonce_field('hci_reset_data'); ?>
-                <button type="submit" class="button">شروع دوباره</button>
+                <button type="submit" class="hci-btn"><?php echo HCI_UI::icon('refresh'); ?>شروع دوباره</button>
             </form>
         </section>
 
         <section class="hci-panel hci-panel--danger" aria-labelledby="hci-delete-title">
-            <h2 id="hci-delete-title">حذف محصولاتی که از هی‌مد وارد شده‌اند</h2>
-            <p class="hci-lead" style="color:inherit"><strong>
+            <div class="hci-panel__head">
+                <h2 class="hci-panel__title" id="hci-delete-title"><?php echo HCI_UI::icon('warning'); ?>حذف محصولاتی که از هی‌مد وارد شده‌اند</h2>
+                <span class="hci-chip hci-chip--bad">خطرناک و برگشت‌ناپذیر</span>
+            </div>
+            <div class="hci-count"><?php echo HCI_UI::icon('error'); ?><h3>
                 <?php echo $count > 0
                     ? 'در حال حاضر ' . esc_html(HCI_UI::number($count)) . ' محصول از هی‌مد در فروشگاه شما هست.'
                     : 'در حال حاضر محصولی از هی‌مد در فروشگاه شما نیست.'; ?>
-            </strong></p>
+            </h3></div>
             <p>این محصولات همراه با عکس‌هایشان برای همیشه پاک می‌شوند و برگشت ندارد. محصولات دیگر فروشگاه شما دست نمی‌خورد.</p>
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin-top:24px">
                 <input type="hidden" name="action" value="hci_delete_imported">
                 <?php wp_nonce_field('hci_delete_imported'); ?>
                 <div class="hci-field">
                     <label for="hci-delete-confirm-text">برای تأیید، کلمه‌ی «<?php echo esc_html(self::DELETE_CONFIRM_WORD); ?>» را بنویسید</label>
-                    <input type="text" id="hci-delete-confirm-text" name="delete_confirm_text" data-word="<?php echo esc_attr(self::DELETE_CONFIRM_WORD); ?>" autocomplete="off">
+                    <input type="text" id="hci-delete-confirm-text" name="delete_confirm_text" data-word="<?php echo esc_attr(self::DELETE_CONFIRM_WORD); ?>" autocomplete="off" aria-describedby="hci-delete-hint">
+                    <p class="hci-help" id="hci-delete-hint"><?php echo HCI_UI::icon('lock'); ?> تا وقتی این کلمه را ننویسید، دکمه‌ی حذف غیرفعال است.</p>
                 </div>
-                <button type="submit" id="hci-delete-submit" class="button hci-btn-danger" disabled<?php echo $count === 0 ? ' data-empty="1"' : ''; ?>>حذف برای همیشه</button>
+                <button type="submit" id="hci-delete-submit" class="hci-btn hci-btn--danger" disabled<?php echo $count === 0 ? ' data-empty="1"' : ''; ?>><?php echo HCI_UI::icon('delete_forever'); ?>حذف برای همیشه</button>
             </form>
         </section>
         <?php

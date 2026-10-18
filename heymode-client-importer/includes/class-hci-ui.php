@@ -44,6 +44,17 @@ final class HCI_UI {
         return (float) $text;
     }
 
+    /** نام روز هفته (ISO: ۱ دوشنبه … ۷ یکشنبه). */
+    public static function weekday_name(int $iso): string {
+        $names = array(1 => 'دوشنبه', 2 => 'سه‌شنبه', 3 => 'چهارشنبه', 4 => 'پنجشنبه', 5 => 'جمعه', 6 => 'شنبه', 7 => 'یکشنبه');
+        return $names[$iso] ?? '';
+    }
+
+    /** «جمعه‌ها» */
+    public static function weekday_plural(int $iso): string {
+        return self::weekday_name($iso) . '‌ها';
+    }
+
     // ------------------------------------------------------------------ تاریخ شمسی
 
     /**
@@ -231,6 +242,7 @@ final class HCI_UI {
         'pricing' => array('قیمت‌گذاری', 'calculate'),
         'sync' => array('بروزرسانی', 'sync'),
         'reset' => array('پاک‌سازی', 'delete_sweep'),
+        'guide' => array('آموزش', 'help'),
     );
 
     public static function tab_url(string $key): string {
@@ -242,7 +254,12 @@ final class HCI_UI {
 
     /** چیپ وضعیت واقعی اتصال (بدون هیچ درخواستی؛ فقط وضعیت ذخیره‌شده). @return array{0:string,1:string,2:string} [متن، رنگ، آیکون] */
     public static function connection_chip(): array {
-        switch (HCI_Connection::status()) {
+        return self::chip_for(HCI_Connection::status());
+    }
+
+    /** @return array{0:string,1:string,2:string} */
+    public static function chip_for(string $status): array {
+        switch ($status) {
             case HCI_Connection::STATUS_CONNECTED:
                 return array('متصل', 'ok', 'check_circle');
             case HCI_Connection::STATUS_DISABLED:
@@ -258,7 +275,7 @@ final class HCI_UI {
      * شروع صفحه: لفاف راست‌به‌چپ، هدر (داخل لفاف، نه fixed)، تب‌ها (لینک واقعی) و عنوان صفحه.
      * $active یکی از connection|pricing|sync|reset یا خالی (صفحه‌های محصولات).
      */
-    public static function page_open(string $title, string $subtitle = '', string $active = '', string $eyebrow = ''): void {
+    public static function page_open(string $title, string $subtitle = '', string $active = '', string $eyebrow = '', string $guide_screen = ''): void {
         [$chip_text, $chip_class, $chip_icon] = self::connection_chip();
         echo '<div class="wrap hci-app" dir="rtl" lang="fa">';
         echo '<header class="hci-appbar"><div class="hci-header">';
@@ -279,7 +296,13 @@ final class HCI_UI {
         if ($subtitle !== '') {
             echo '<p class="hci-page-lead">' . esc_html($subtitle) . '</p>';
         }
+        if ($guide_screen !== '') {
+            HCI_Guide::render_page_link($guide_screen);
+        }
         echo '</div>';
+        if ($active !== 'guide') {
+            HCI_Guide::render_tour_bar();
+        }
     }
 
     public static function page_close(): void {

@@ -161,7 +161,30 @@
         });
     }
 
+    // آموزش: درسی که با لنگر انتخاب شده باز شود؛ هنگام چاپ همه‌ی درس‌ها باز شوند.
+    function initGuide() {
+        var lessons = document.querySelectorAll('details.hci-lesson');
+        if (!lessons.length) { return; }
+        function openFromHash() {
+            var id = (window.location.hash || '').replace('#', '');
+            if (!id) { return; }
+            var el = document.getElementById(id);
+            if (el && el.tagName === 'DETAILS') {
+                el.open = true;
+                try { el.scrollIntoView({ block: 'start' }); } catch (e) { /* مرورگر قدیمی */ }
+            } else if (el && el.closest && el.closest('details')) {
+                el.closest('details').open = true;
+            }
+        }
+        window.addEventListener('hashchange', openFromHash);
+        openFromHash();
+        window.addEventListener('beforeprint', function () {
+            Array.prototype.forEach.call(document.querySelectorAll('details.hci-lesson, .hci-faq details'), function (d) { d.open = true; });
+        });
+    }
+
     function init() {
+        initGuide();
         initFilterSheet();
         initManualForm();
         initActiveTab();

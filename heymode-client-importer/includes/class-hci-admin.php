@@ -72,6 +72,7 @@ final class HCI_Admin {
         'connection' => array('اتصال به هی‌مد', 'برقراری اتصال سایت شما با هی‌مد'),
         'pricing' => array('قیمت فروش چطور حساب شود؟', 'قیمت هی‌مد را مبنا می‌گیریم، یک مبلغ اضافه می‌کنیم و بعد درصد سودتان را روی آن می‌گذاریم.'),
         'reset' => array('پاک‌سازی', 'از اینجا می‌توانید از نو شروع کنید یا محصولات واردشده را حذف کنید.'),
+        'guide' => array('آموزش', ''),
     );
 
     public static function render_page(): void {
@@ -85,8 +86,12 @@ final class HCI_Admin {
         }
         $notice = isset($_GET['hci_notice']) ? sanitize_key(wp_unslash($_GET['hci_notice'])) : '';
 
+        if ($tab === 'guide') {
+            HCI_Guide::render_page();
+            return;
+        }
         [$title, $lead] = self::TAB_TITLES[$tab];
-        HCI_UI::page_open($title, $lead, $tab, $tab === 'pricing' ? 'فرمول قیمت‌گذاری' : '');
+        HCI_UI::page_open($title, $lead, $tab, $tab === 'pricing' ? 'فرمول قیمت‌گذاری' : '', $tab);
         self::render_cleanup_notice();
         self::render_notice($notice);
 
@@ -262,14 +267,14 @@ final class HCI_Admin {
                 <legend class="screen-reader-text">رفتار بروزرسانی با محصولی که خودتان تغییر داده‌اید</legend>
                 <label class="hci-radio">
                     <input type="radio" name="manual_policy" value="overwrite" <?php checked($policy !== 'keep'); ?>>
-                    <span><strong>در بروزرسانی بعدی دوباره مطابق هی‌مد و فرمول قیمت‌گذاری شود</strong>
+                    <span><strong><?php echo esc_html(HCI_Manual::LABEL_OVERWRITE); ?></strong>
                     <span class="hci-help">قیمت و موجودی آن محصول در بروزرسانی بعدی دوباره از هی‌مد گرفته می‌شود و تغییر شما برمی‌گردد. این حالت از قبل فعال است.</span></span>
                 </label>
                 <label class="hci-radio">
                     <input type="radio" name="manual_policy" value="keep" <?php checked($policy === 'keep'); ?>>
-                    <span><strong>آن محصول را به حال خودش بگذار و بروزرسانی نکن</strong>
+                    <span><strong><?php echo esc_html(HCI_Manual::LABEL_KEEP); ?></strong>
                     <span class="hci-help">محصولی که خودتان تغییر می‌دهید کنار گذاشته می‌شود و بقیه‌ی محصولات مثل همیشه بروز می‌شوند. فهرست این محصولات در بخش «بروزرسانی» است و هر وقت خواستید می‌توانید برشان گردانید.</span>
-                    <span class="hci-note hci-note--warn hci-note--inline"><?php echo HCI_UI::icon('warning'); ?><span>محصولی که بروزرسانی نمی‌شود، موجودی هی‌مد را هم دنبال نمی‌کند و ممکن است در هی‌مد تمام شده باشد ولی در سایت شما موجود بماند.</span></span></span>
+                    <span class="hci-note hci-note--warn hci-note--inline"><?php echo HCI_UI::icon('warning'); ?><span><?php echo esc_html(HCI_Manual::WARN_KEEP); ?></span></span></span>
                 </label>
             </fieldset>
             <div style="margin-top:16px"><button type="submit" class="hci-btn hci-btn--primary"><?php echo HCI_UI::icon('save'); ?>ذخیره تنظیمات</button></div>
@@ -278,7 +283,7 @@ final class HCI_Admin {
         <?php
     }
 
-    private const DELETE_CONFIRM_WORD = 'حذف';
+    public const DELETE_CONFIRM_WORD = 'حذف';
 
     public static function describe_reset_result(array $r): string {
         $n = static fn ($v): string => HCI_UI::number((int) $v);
@@ -312,8 +317,19 @@ final class HCI_Admin {
         return $text . ' پاک شد.';
     }
 
+    /** متن‌های «شروع دوباره» (صفحه‌ی پاک‌سازی و درس آموزش از همین می‌خواند). */
+    public static function reset_texts(): array {
+        return array(
+            'clears' => array('فهرستی که هی‌مد از محصولات واردشده نگه داشته', 'انتخاب‌های نیمه‌کاره‌ی شما و محصولاتی که در صف وارد شدن بودند', 'فهرست ذخیره‌شده‌ی محصولات هی‌مد (دوباره از هی‌مد گرفته می‌شود)'),
+            'stays' => array('همه‌ی محصولات فعلی فروشگاه شما', 'تنظیمات اتصال و قیمت‌گذاری'),
+            'result' => 'بعد از این، هی‌مد دیگر محصولات قبلی را «واردشده از هی‌مد» نمی‌شناسد؛ برای همین قیمت و موجودی آن‌ها خودکار بروزرسانی نمی‌شود. اگر همان محصول را دوباره وارد کنید و کدش در فروشگاه شما باشد، هی‌مد اجازه نمی‌دهد دوباره ساخته شود؛ محصولاتِ بدون کد ممکن است دوباره ساخته شوند.',
+            'delete' => 'این محصولات همراه با عکس‌هایشان برای همیشه پاک می‌شوند و برگشت ندارد. محصولات دیگر فروشگاه شما دست نمی‌خورد.',
+        );
+    }
+
     private static function render_reset_tab(): void {
         $count = self::count_plugin_created_products();
+        $texts = self::reset_texts();
         ?>
         <section class="hci-panel" aria-labelledby="hci-reset-title">
             <div class="hci-panel__head">
@@ -323,21 +339,14 @@ final class HCI_Admin {
             <div class="hci-cols-2">
                 <div class="hci-box">
                     <h3>چه چیزی پاک می‌شود؟</h3>
-                    <ul class="hci-list">
-                        <li>فهرستی که هی‌مد از محصولات واردشده نگه داشته</li>
-                        <li>انتخاب‌های نیمه‌کاره‌ی شما و محصولاتی که در صف وارد شدن بودند</li>
-                        <li>فهرست ذخیره‌شده‌ی محصولات هی‌مد (دوباره از هی‌مد گرفته می‌شود)</li>
-                    </ul>
+                    <ul class="hci-list"><?php foreach ($texts['clears'] as $item) : ?><li><?php echo esc_html($item); ?></li><?php endforeach; ?></ul>
                 </div>
                 <div class="hci-box hci-box--ok">
                     <h3><?php echo HCI_UI::icon('check_circle'); ?>چه چیزی دست نمی‌خورد؟</h3>
-                    <ul class="hci-list">
-                        <li>همه‌ی محصولات فعلی فروشگاه شما</li>
-                        <li>تنظیمات اتصال و قیمت‌گذاری</li>
-                    </ul>
+                    <ul class="hci-list"><?php foreach ($texts['stays'] as $item) : ?><li><?php echo esc_html($item); ?></li><?php endforeach; ?></ul>
                 </div>
             </div>
-            <div class="hci-note hci-note--info"><?php echo HCI_UI::icon('help'); ?><div><strong>نتیجه‌اش:</strong> بعد از این، هی‌مد دیگر محصولات قبلی را «واردشده از هی‌مد» نمی‌شناسد؛ برای همین قیمت و موجودی آن‌ها خودکار بروزرسانی نمی‌شود. اگر همان محصول را دوباره وارد کنید و کدش در فروشگاه شما باشد، هی‌مد اجازه نمی‌دهد دوباره ساخته شود؛ محصولاتِ بدون کد ممکن است دوباره ساخته شوند.</div></div>
+            <div class="hci-note hci-note--info"><?php echo HCI_UI::icon('help'); ?><div><strong>نتیجه‌اش:</strong> <?php echo esc_html($texts['result']); ?></div></div>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" onsubmit="return confirm('فهرست محصولات واردشده و صف وارد کردن پاک شود؟ محصولات فروشگاه شما دست نمی‌خورد.');">
                 <input type="hidden" name="action" value="hci_reset_data">
                 <?php wp_nonce_field('hci_reset_data'); ?>
@@ -355,7 +364,7 @@ final class HCI_Admin {
                     ? 'در حال حاضر ' . esc_html(HCI_UI::number($count)) . ' محصول از هی‌مد در فروشگاه شما هست.'
                     : 'در حال حاضر محصولی از هی‌مد در فروشگاه شما نیست.'; ?>
             </h3></div>
-            <p>این محصولات همراه با عکس‌هایشان برای همیشه پاک می‌شوند و برگشت ندارد. محصولات دیگر فروشگاه شما دست نمی‌خورد.</p>
+            <p><?php echo esc_html($texts['delete']); ?></p>
             <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="margin-top:24px">
                 <input type="hidden" name="action" value="hci_delete_imported">
                 <?php wp_nonce_field('hci_delete_imported'); ?>

@@ -263,6 +263,98 @@ body.hci-screen, body.hci-screen #wpwrap { background: #eff4fa; }
 .hci-app .hci-radio:has(input:checked) { box-shadow: inset 0 0 0 2px var(--hci-primary); background: #fff; }
 .hci-app .hci-radio:has(input:focus-visible) { outline: 3px solid var(--hci-primary); outline-offset: 2px; }
 
+/* ---------- آموزش ---------- */
+.hci-ill { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto; }
+.hci-ill .hci-ill-bg { fill: var(--hci-bg); }
+.hci-ill .hci-ill-card { fill: #fff; stroke: var(--hci-line); stroke-width: 2; }
+.hci-ill .hci-ill-ln { fill: var(--hci-surface-3); }
+.hci-ill .hci-ill-ln2 { fill: var(--hci-line); }
+.hci-ill .hci-ill-pri { fill: var(--hci-primary); }
+.hci-ill .hci-ill-pri-s { fill: var(--hci-primary-soft); }
+.hci-ill .hci-ill-ok { fill: var(--hci-success); }
+.hci-ill .hci-ill-ok-s { fill: var(--hci-success-bg); }
+.hci-ill .hci-ill-wn { fill: var(--hci-warning); }
+.hci-ill .hci-ill-wn-s { fill: var(--hci-warning-bg); stroke: var(--hci-warning-line); stroke-width: 2; }
+.hci-ill .hci-ill-bad { fill: var(--hci-danger); }
+.hci-ill .hci-ill-bad-s { fill: var(--hci-danger-bg); }
+.hci-ill .hci-ill-st, .hci-ill .hci-ill-st-ring { fill: none; stroke: var(--hci-text-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hci-ill .hci-ill-st-p, .hci-ill .hci-ill-st-ring { stroke: var(--hci-primary); }
+.hci-ill .hci-ill-st-ok { stroke: var(--hci-success); }
+.hci-ill .hci-ill-st-wn { stroke: var(--hci-warning); }
+.hci-ill .hci-ill-st-bad { stroke: var(--hci-danger); }
+.hci-ill .hci-ill-st-w { stroke: #fff; }
+.hci-ill text { font-family: inherit; font-weight: 600; }
+.hci-ill .hci-ill-txt { fill: var(--hci-text); font-size: 14px; }
+.hci-ill .hci-ill-txt-s { fill: var(--hci-text); font-size: 12px; }
+.hci-ill .hci-ill-txt-xl { fill: var(--hci-primary); font-size: 64px; }
+.hci-ill .hci-ill-wht { fill: #fff; font-size: 12px; }
+.hci-guide-intro { font-size: 16px; line-height: 28px; color: var(--hci-text-2); margin: 0 0 24px; }
+.hci-path { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 0 0 24px; padding: 0; list-style: none; counter-reset: hci-step; }
+.hci-path__item { background: var(--hci-card); border-radius: var(--hci-radius); box-shadow: var(--hci-shadow); padding: 16px; }
+.hci-path__item a { display: block; text-decoration: none; color: inherit; min-height: 44px; }
+.hci-path__num { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--hci-primary); color: #fff; font-weight: 700; margin-bottom: 8px; }
+.hci-path__title { display: block; font-size: 16px; font-weight: 600; }
+.hci-path__text { display: block; font-size: 14px; line-height: 24px; color: var(--hci-text-2); }
+.hci-path__item .hci-icon { width: 32px; height: 32px; color: var(--hci-primary); float: left; }
+.hci-toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; padding: 0; list-style: none; }
+.hci-toc a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 999px; background: var(--hci-surface-2); color: var(--hci-primary); font-size: 14px; font-weight: 600; text-decoration: none; }
+.hci-toc a:hover { background: var(--hci-surface-3); }
+.hci-lesson { background: var(--hci-card); border-radius: var(--hci-radius); box-shadow: var(--hci-shadow); margin: 0 0 16px; scroll-margin-top: 48px; }
+.hci-lesson > summary { cursor: pointer; padding: 16px 24px; min-height: 56px; display: flex; align-items: center; gap: 12px; list-style: none; font-size: 18px; font-weight: 700; }
+.hci-lesson > summary::-webkit-details-marker { display: none; }
+.hci-lesson > summary .hci-lesson__no { display: inline-grid; place-items: center; min-width: 32px; height: 32px; border-radius: 50%; background: var(--hci-primary-soft); color: var(--hci-primary-hover); font-size: 14px; flex: none; }
+.hci-lesson > summary .hci-icon:last-child { margin-inline-start: auto; color: var(--hci-text-3); }
+.hci-lesson[open] > summary .hci-icon:last-child { transform: rotate(180deg); }
+.hci-lesson__body { padding: 0 24px 24px; font-size: 16px; line-height: 28px; }
+.hci-app .hci-lesson__body p, .hci-app .hci-lesson__body li, .hci-app .hci-lesson__body dt, .hci-app .hci-lesson__body dd, .hci-app .hci-lesson__body .hci-state__text, .hci-app .hci-faq details > div, .hci-app .hci-faq summary { font-size: 16px; line-height: 28px; }
+.hci-lesson__art { margin: 0 0 16px; }
+.hci-lesson__h { font-size: 16px; font-weight: 700; margin: 20px 0 8px; }
+.hci-lesson__steps { margin: 0; padding: 0; list-style: none; counter-reset: hci-s; display: grid; gap: 8px; }
+.hci-lesson__steps li { counter-increment: hci-s; display: flex; gap: 12px; align-items: flex-start; }
+.hci-lesson__steps li::before { content: counter(hci-s, persian); display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; margin-top: 0; border-radius: 50%; background: var(--hci-primary); color: #fff; font-size: 13px; font-weight: 700; }
+.hci-lesson__tip { margin: 16px 0 0; }
+.hci-lesson__tip p { margin: 0; }
+.hci-lesson__extra { margin-top: 16px; display: grid; gap: 12px; }
+.hci-state { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: start; background: var(--hci-bg); border-radius: var(--hci-radius); padding: 12px 16px; }
+.hci-state__text { margin: 0; font-size: 15px; line-height: 26px; }
+.hci-example { background: var(--hci-bg); border-radius: var(--hci-radius); padding: 16px; }
+.hci-example ol { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.hci-example li { display: flex; justify-content: space-between; gap: 12px; background: #fff; border-radius: var(--hci-radius-sm); padding: 8px 12px; }
+.hci-example li:last-child { background: var(--hci-success-soft); color: var(--hci-success); font-weight: 700; }
+.hci-faq { display: grid; gap: 8px; }
+.hci-faq details { background: var(--hci-bg); border-radius: var(--hci-radius); }
+.hci-faq summary { cursor: pointer; padding: 12px 16px; min-height: 48px; font-weight: 600; display: flex; align-items: center; }
+.hci-faq details > div { padding: 0 16px 16px; }
+.hci-faq details > div p { margin: 0 0 8px; }
+.hci-faq details > div a { display: inline-flex; align-items: center; min-height: 44px; color: var(--hci-primary); font-weight: 600; }
+.hci-words { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; margin: 0; }
+.hci-words dt { font-weight: 700; }
+.hci-words dd { margin: 0 0 8px; color: var(--hci-text-2); }
+.hci-lesson__go { margin-top: 20px; }
+.hci-guide-link { margin: 4px 0 0; font-size: 13px; }
+.hci-guide-link a { color: var(--hci-primary); display: inline-flex; align-items: center; gap: 4px; min-height: 32px; }
+.hci-tour { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--hci-info-bg); color: #0b2a8f; border-radius: var(--hci-radius); padding: 12px 16px; margin: 0 0 16px; }
+.hci-tour p { margin: 0; flex: 1; min-width: 180px; }
+.hci-tour form { margin: 0; }
+@media (max-width: 960px) { .hci-path { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 782px) {
+    .hci-path { grid-template-columns: 1fr; }
+    .hci-lesson > summary { padding: 12px 16px; font-size: 17px; }
+    .hci-lesson__body { padding: 0 16px 16px; }
+    .hci-toc { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 8px; scrollbar-width: thin; }
+    .hci-toc a { flex: none; white-space: nowrap; }
+    .hci-guide-link a { min-height: 44px; }
+    .hci-words { grid-template-columns: 1fr; }
+    .hci-lesson__go .hci-btn, .hci-tour .hci-btn { width: 100%; }
+}
+@media print {
+    #adminmenumain, #wpadminbar, #wpfooter, .hci-appbar, .hci-toc, .hci-lesson__go, .hci-tour, .hci-guide-link, .hci-footer { display: none !important; }
+    #wpcontent, #wpbody-content { margin: 0 !important; padding: 0 !important; }
+    body.hci-screen, body.hci-screen #wpwrap { background: #fff; }
+    .hci-lesson { box-shadow: none; border: 1px solid #c4c5d8; break-inside: avoid; }
+    .hci-lesson > summary .hci-icon { display: none; }
+}
+
 /* ---------- صفحه‌ی محصولات: نوار فیلتر، نتیجه، انتخاب ---------- */
 .hci-app input[type="checkbox"] { width: 20px; height: 20px; min-width: 20px; margin: 0; border-radius: 4px; border-color: var(--hci-line); box-shadow: none; accent-color: var(--hci-primary); cursor: pointer; vertical-align: middle; }
 .hci-app input[type="checkbox"]:focus { box-shadow: none; border-color: var(--hci-primary); }

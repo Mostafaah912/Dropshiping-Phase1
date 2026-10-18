@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: HeyMode Client Importer
- * Description: اسکلت اولیه پلاگین سایت مشتری برای اتصال به API هی‌مد Wholesale، تنظیم فرمول قیمت‌گذاری، و ردیابی Import محصولات.
- * Version: 0.8.0
+ * Description: محصولات عمده‌ی هی‌مد را به فروشگاه شما می‌آورد و قیمت و موجودی‌شان را هر روز به‌روز نگه می‌دارد.
+ * Version: 0.9.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: HeyMode
@@ -11,12 +11,12 @@
 
 defined('ABSPATH') || exit;
 
-if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.8.0');
+if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.9.0');
 if (!defined('HCI_FILE')) define('HCI_FILE', __FILE__);
-// آدرس پایه‌ی API هی‌مد (مثل https://…/wp-json/hmw/v1). مالک پلاگین قبل از انتشار آن را
-// اینجا یا با ثابت HCI_SOURCE_URL در wp-config.php (برای تست/استیجینگ) تعیین می‌کند.
-// تا آن موقع، سایت‌های موجود با آدرس قبلیِ ذخیره‌شده کار می‌کنند.
-if (!defined('HCI_DEFAULT_SOURCE_URL')) define('HCI_DEFAULT_SOURCE_URL', '');
+// آدرس پایه‌ی هی‌مد. شکل ?rest_route= عمداً انتخاب شده چون مسیر /wp-json/ روی
+// سرور هی‌مد در سطح وب‌سرور 404 می‌دهد (توضیح در README). ثابت HCI_SOURCE_URL در
+// wp-config فقط برای تست/استیجینگ است و آدرس پیش‌فرض را کنار می‌زند.
+if (!defined('HCI_DEFAULT_SOURCE_URL')) define('HCI_DEFAULT_SOURCE_URL', 'https://wholesale.heymode.ir/?rest_route=/hmw/v1');
 if (!defined('HCI_DIR')) define('HCI_DIR', plugin_dir_path(__FILE__));
 if (!defined('HCI_URL')) define('HCI_URL', plugin_dir_url(__FILE__));
 

@@ -6,9 +6,9 @@ defined('ABSPATH') || exit;
  * اتصال به هی‌مد: آدرس مبدا و کلید هیچ‌وقت به کاربر نشان داده یا از او گرفته
  * نمی‌شود. سایت با فعال‌سازی خودکار (مبتنی بر دامنه) کلید اختصاصی می‌گیرد.
  *
- * ترتیب آدرس مبدا: ثابت HCI_SOURCE_URL (wp-config، برای تست/استیجینگ) ←
- * ثابت پیش‌فرض داخل پلاگین (HCI_DEFAULT_SOURCE_URL) ← گزینه‌ی خصوصی (مقدار
- * قبلی سایت‌های موجود) ← گزینه‌ی قدیمی hci_api_url.
+ * ترتیب آدرس مبدا: ثابت HCI_SOURCE_URL (wp-config، فقط برای تست/استیجینگ) ←
+ * آدرس ذخیره‌شده‌ی سایتی که از قبل کلید دارد ← آدرس پیش‌فرض داخل پلاگین
+ * (HCI_DEFAULT_SOURCE_URL) ← آدرس ذخیره‌شده‌ی بدون کلید.
  */
 final class HCI_Connection {
     public const STATUS_CONNECTED = 'connected';
@@ -35,13 +35,26 @@ final class HCI_Connection {
     // ------------------------------------------------------------------ آدرس و کلید (هرگز نمایش داده نمی‌شوند)
 
     public static function url(): string {
-        if (defined('HCI_SOURCE_URL') && is_string(HCI_SOURCE_URL) && trim(HCI_SOURCE_URL) !== '') {
-            return trim(HCI_SOURCE_URL);
+        $override = self::override_url();
+        if ($override !== '') {
+            return $override;
+        }
+        // سایت قدیمی که پیش‌تر کلید گرفته، تا وقتی کلیدش کار می‌کند به همان آدرسی که
+        // کلید را از آن گرفته می‌ماند؛ تغییر آدرس پیش‌فرض اتصالش را قطع نمی‌کند.
+        $stored = self::stored_url();
+        if ($stored !== '' && self::key() !== '') {
+            return $stored;
         }
         $built_in = self::built_in_url();
-        if ($built_in !== '') {
-            return $built_in;
-        }
+        return $built_in !== '' ? $built_in : $stored;
+    }
+
+    /** ثابت HCI_SOURCE_URL در wp-config (فقط برای تست/استیجینگ). */
+    private static function override_url(): string {
+        return defined('HCI_SOURCE_URL') && is_string(HCI_SOURCE_URL) ? trim(HCI_SOURCE_URL) : '';
+    }
+
+    private static function stored_url(): string {
         $stored = trim((string) get_option(self::OPT_URL, ''));
         return $stored !== '' ? $stored : trim((string) get_option(self::LEGACY_URL, ''));
     }
@@ -167,7 +180,7 @@ final class HCI_Connection {
         // مسیر عمومی HMAC فقط در همین بازه‌ی کوتاه پاسخ می‌دهد.
         set_transient(self::PENDING_TRANSIENT, 1, 120);
         try {
-            $response = wp_remote_post(rtrim($base, '/') . '/activate', array(
+            $response = wp_remote_post(HCI_Source_Client::endpoint('/activate', array(), $base), array(
                 'timeout' => 20,
                 'headers' => array('Content-Type' => 'application/json', 'Accept' => 'application/json'),
                 'body' => $body,
@@ -190,10 +203,11 @@ final class HCI_Connection {
 
         // کلید اختصاصی ذخیره می‌شود؛ مقدار دستی قبلی پاک می‌شود. اگر آدرس ثابت
         // داخل پلاگین/wp-config نیست، همان آدرس قبلی در گزینه‌ی خصوصی می‌ماند.
-        if (!(defined('HCI_SOURCE_URL') && trim((string) HCI_SOURCE_URL) !== '') && self::built_in_url() === '') {
-            update_option(self::OPT_URL, $base, false);
-        } else {
+        $fixed = self::override_url() !== '' ? self::override_url() : self::built_in_url();
+        if ($fixed !== '' && $fixed === $base) {
             delete_option(self::OPT_URL);
+        } else {
+            update_option(self::OPT_URL, $base, false);
         }
         update_option(self::OPT_KEY, $api_key, false);
         delete_option(self::LEGACY_URL);

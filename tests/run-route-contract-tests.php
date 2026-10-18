@@ -60,7 +60,8 @@ if ($healthRoutes) {
 test_section('۳ — قرارداد مسیر بین HCI_Source_Client (کلاینت) و HMW_REST_API (سرور)');
 
 $clientSource = file_get_contents(HCI_REPO_ROOT . '/includes/class-hci-source-client.php');
-preg_match_all("/rtrim\\(\\\$api_url,\\s*'\\/'\\)\\s*\\.\\s*'(\\/[a-z_\\/]+)'/", $clientSource, $allMatches);
+// از ۰.۹.۰ همه‌ی آدرس‌ها از HCI_Source_Client::endpoint('/مسیر') ساخته می‌شوند (به‌جای rtrim + الحاق دستی).
+preg_match_all("/endpoint\\('(\\/[a-z_\\/]+)'/", $clientSource, $allMatches);
 $clientRequestedPaths = $allMatches[1] ?? array();
 
 test_evidence('همه مسیرهایی که کلاینت واقعاً می‌سازد (استخراج‌شده از سورس واقعی، نه فرض دستی)', $clientRequestedPaths);

@@ -168,11 +168,11 @@ final class HCI_Source_Client {
         $total_pages = 1;
 
         while ($page <= $total_pages && $page <= self::MAX_PAGES) {
-            $url = add_query_arg(array(
+            $url = self::endpoint('/products/delta', array(
                 'updated_after' => $updated_after,
                 'page' => $page,
                 'per_page' => 200,
-            ), rtrim($api_url, '/') . '/products/delta');
+            ));
 
             $result = self::request_json_with_retry($url, $api_key, 20);
             if (!$result['success']) {
@@ -214,7 +214,7 @@ final class HCI_Source_Client {
         }
         $api_url = HCI_Connection::url();
         $api_key = HCI_Connection::key();
-        $url = rtrim($api_url, '/') . '/products/' . $source_product_id;
+        $url = self::endpoint('/products/' . $source_product_id);
         $result = self::request_json_with_retry($url, $api_key, 15);
         if (!$result['success']) {
             return array(
@@ -238,7 +238,7 @@ final class HCI_Source_Client {
         if (self::unavailable() !== null) {
             return array('success' => false, 'full_sync_status' => '');
         }
-        $result = self::request_json(rtrim(HCI_Connection::url(), '/') . '/health', HCI_Connection::key(), 10);
+        $result = self::request_json(self::endpoint('/health'), HCI_Connection::key(), 10);
         if (!$result['success'] || !is_array($result['data'])) {
             return array('success' => false, 'full_sync_status' => '');
         }
@@ -257,7 +257,7 @@ final class HCI_Source_Client {
         $api_url = HCI_Connection::url();
         $api_key = HCI_Connection::key();
         $ids = array_values(array_unique(array_filter(array_map('intval', $source_product_ids))));
-        $url = add_query_arg(array('ids' => implode(',', $ids)), rtrim($api_url, '/') . '/products/batch');
+        $url = self::endpoint('/products/batch', array('ids' => implode(',', $ids)));
         $result = self::request_json_with_retry($url, $api_key, 20);
         if (!$result['success']) {
             return array(
@@ -279,23 +279,41 @@ final class HCI_Source_Client {
     }
 
     private static function fetch_products_page_with_retry(string $api_url, string $api_key, int $page): array {
-        $url = add_query_arg(array(
+        $url = self::endpoint('/products', array(
             'page' => $page,
             'per_page' => 100,
             'include_inactive' => 'false',
-        ), rtrim($api_url, '/') . '/products');
+        ));
         return self::request_json_with_retry($url, $api_key, 15);
     }
 
     /**
-     * add_query_arg() به‌جای ساخت دستی '?'+http_build_query لازم است: وقتی
-     * Permalinks سایت منبع روی Plain باشد، rest_url() آدرسی مثل
-     * '.../index.php?rest_route=/hmw/v1' برمی‌گرداند که خودش از قبل یک '?'
-     * دارد؛ اضافه‌کردن یک '?' دیگر باعث می‌شد کوئری‌استرینگ به‌اشتباه پارس
-     * شود (rest_route با '?page=1' آلوده می‌شد و هیچ Route‌ای مچ نمی‌کرد).
-     * add_query_arg() هر دو فرمت (Pretty Permalinks و ?rest_route=) را درست
-     * merge می‌کند — همه‌ی Endpointهای این کلاینت باید از همین مسیر بگذرند.
+     * تنها جای ساخت آدرس درخواست به هی‌مد. آدرس پایه دو شکل دارد:
+     *   - https://host/wp-json/hmw/v1        ← مسیر به انتهای مسیر آدرس اضافه می‌شود
+     *   - https://host/?rest_route=/hmw/v1   ← مسیر به انتهای مقدار rest_route اضافه می‌شود
+     * پارامترهای کوئری (page، ids، …) همیشه با add_query_arg اضافه می‌شوند تا هرگز
+     * یک «?»ی دوم آدرس را خراب نکند.
+     *
+     * @param array<string,scalar> $query
      */
+    public static function endpoint(string $path, array $query = array(), ?string $base = null): string {
+        $base = trim($base ?? HCI_Connection::url());
+        $path = '/' . ltrim($path, '/');
+        $base = (string) preg_replace('/#.*$/', '', $base);
+
+        if (preg_match('/([?&])rest_route=([^&]*)/', $base, $m, PREG_OFFSET_CAPTURE)) {
+            $route = rtrim(rawurldecode($m[2][0]), '/') . $path;
+            $encoded = str_replace('%2F', '/', rawurlencode($route));
+            $url = substr($base, 0, $m[2][1]) . $encoded . substr($base, $m[2][1] + strlen($m[2][0]));
+        } else {
+            $qpos = strpos($base, '?');
+            $head = $qpos === false ? $base : substr($base, 0, $qpos);
+            $tail = $qpos === false ? '' : substr($base, $qpos);
+            $url = rtrim($head, '/') . $path . $tail;
+        }
+        return $query ? add_query_arg($query, $url) : $url;
+    }
+
     /**
      * @return array{blocked?:bool,message:string}|null  null یعنی می‌شود درخواست زد.
      */
@@ -379,7 +397,7 @@ final class HCI_Source_Client {
         if (HCI_Connection::url() === '' || HCI_Connection::key() === '') {
             return array('ok' => false, 'code' => 'hmw_api_missing_key');
         }
-        $result = self::request_json(rtrim(HCI_Connection::url(), '/') . '/health', HCI_Connection::key(), 10);
+        $result = self::request_json(self::endpoint('/health'), HCI_Connection::key(), 10);
         return array('ok' => !empty($result['success']), 'code' => (string) ($result['code'] ?? ''));
     }
 
@@ -406,7 +424,7 @@ final class HCI_Source_Client {
             return array('success' => false, 'message' => HCI_Connection::unavailable_message());
         }
 
-        $url = rtrim($api_url, '/') . '/health';
+        $url = self::endpoint('/health', array(), $api_url);
         $response = wp_remote_get($url, array(
             'timeout' => 10,
             'headers' => array(

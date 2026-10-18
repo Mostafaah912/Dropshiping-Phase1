@@ -111,7 +111,7 @@ t.assert(stored['123'] && stored['123'].name === 'نام ویرایش‌شده �
 t.assert(stored['123'] && stored['123'].short_description === 'توضیح ویرایش‌شده کارمند', 'توضیح کوتاه ویرایش‌شده هم منعکس شده');
 t.assert(overlay.style.display === 'none', 'بعد از «اضافه»، مودال بسته شد');
 t.assert(checkbox.checked === true, 'چک‌باکس همان کارت در گرید تیک خورده');
-t.assert(document.getElementById('hci-selection-counter').textContent === '1 محصول انتخاب‌شده', 'شمارنده «N محصول انتخاب‌شده» کنار دکمه مرحله بعد به‌روز شد');
+t.assert(document.getElementById('hci-selection-counter').textContent === '۱ محصول انتخاب شده', 'شمارنده «N محصول انتخاب شده» (مرحله ۷: رقم فارسی) در نوار انتخاب به‌روز شد');
 
 // حالا فرم «مرحله بعد» Submit می‌شود — باید همان selection به‌روزشده را حمل کند
 form_submit_test: {

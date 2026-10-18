@@ -105,15 +105,26 @@ final class HCI_Products {
 
         self::render_filter_bar($search, $category_id, $stock, $only_not_imported, $sort, $categories);
 
-        printf('<p>تعداد نتایج: <strong>%s</strong></p>', esc_html(HCI_UI::number($total)));
+        echo '<div class="hci-resultbar"><p class="hci-resultbar__count" id="hci-result-count" role="status">' . esc_html(HCI_UI::number($total)) . ' محصول پیدا شد</p>';
+        self::render_refresh_button();
+        echo '</div>';
 
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" id="hci-grid-form">';
+        if ($total === 0) {
+            echo '<section class="hci-panel hci-empty" role="status"><span class="hci-empty__icon">' . HCI_UI::icon('search') . '</span>';
+            echo '<h2>محصولی با این فیلتر پیدا نشد</h2><p class="hci-help">جستجو یا فیلترها را عوض کنید، یا همه‌ی فیلترها را پاک کنید.</p>';
+            echo '<a class="hci-btn hci-btn--primary" href="' . esc_url(admin_url('admin.php?page=heymode-client-importer-products')) . '">' . HCI_UI::icon('close') . 'پاک کردن فیلترها</a></section>';
+            self::render_shell_end();
+            return;
+        }
+
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" id="hci-grid-form" class="hci-gridform">';
         echo '<input type="hidden" name="action" value="hci_next_step">';
         wp_nonce_field('hci_next_step');
-        echo '<p><label><input type="checkbox" id="hci-select-all-page"> انتخاب همه در این صفحه</label> ';
-        echo '<button type="submit" class="button button-primary" style="margin-right:8px">مرحله بعد ←</button> ';
-        echo '<button type="button" class="button" id="hci-clear-selection" style="margin-right:8px">پاک کردن انتخاب‌ها</button> ';
-        echo '<strong id="hci-selection-counter" style="margin-right:8px"></strong></p>';
+        echo '<div class="hci-gridhead"><label class="hci-check"><input type="checkbox" id="hci-select-all-page"> انتخاب همه در این صفحه</label></div>';
+        echo '<div class="hci-selbar" id="hci-selbar" hidden role="region" aria-label="محصولات انتخاب‌شده">';
+        echo '<strong id="hci-selection-counter" class="hci-selbar__count" aria-live="polite"></strong>';
+        echo '<span class="hci-selbar__actions"><button type="button" class="hci-btn" id="hci-clear-selection">' . HCI_UI::icon('close') . 'پاک کردن انتخاب‌ها</button>';
+        echo '<button type="submit" class="hci-btn hci-btn--primary">مرحله بعد ←</button></span></div>';
         echo '<textarea name="selection_json" id="hci-selection-json" style="display:none"></textarea>';
 
         $page_statuses = HCI_DB::get_import_statuses(array_map(
@@ -223,46 +234,70 @@ final class HCI_Products {
     }
 
     private static function render_refresh_button(): void {
-        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="hci-refresh" id="hci-refresh-form">';
         echo '<input type="hidden" name="action" value="hci_refresh_products">';
         wp_nonce_field('hci_refresh_products');
-        echo '<button type="submit" class="button">دریافت دوباره از هی‌مد</button>';
+        echo '<button type="submit" class="hci-btn" id="hci-refresh-btn">' . HCI_UI::icon('refresh') . 'دریافت دوباره از هی‌مد</button>';
+        echo '<span class="hci-help">فهرست محصولات را دوباره از هی‌مد می‌گیرد.</span>';
         echo '</form>';
     }
 
+    /** نوار جستجو و فیلتر: کارت سفید، فیلدهای پر ۴۴ پیکسلی، روی موبایل فیلترها پشت دکمه‌ی «فیلترها». */
     private static function render_filter_bar(string $search, int $category_id, string $stock, bool $only_not_imported, string $sort, array $categories): void {
+        $active = ($category_id > 0 ? 1 : 0) + ($stock !== '' ? 1 : 0) + ($sort !== 'newest' ? 1 : 0) + ($only_not_imported ? 1 : 0);
         ?>
-        <form method="get" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:16px 0">
+        <section class="hci-panel hci-toolbar" aria-label="جستجو و فیلتر محصولات">
+        <form method="get" class="hci-filters" id="hci-filter-form">
             <input type="hidden" name="page" value="heymode-client-importer-products">
-            <input type="search" name="s" value="<?php echo esc_attr($search); ?>" placeholder="جستجو در نام محصول">
-
-            <select name="category">
-                <option value="0">همه دسته‌ها</option>
-                <?php foreach ($categories as $id => $name) : ?>
-                    <option value="<?php echo esc_attr((string) $id); ?>" <?php selected($category_id, $id); ?>><?php echo esc_html($name); ?></option>
-                <?php endforeach; ?>
-            </select>
-
-            <select name="stock">
-                <option value="">همه وضعیت‌های انبار</option>
-                <option value="instock" <?php selected($stock, 'instock'); ?>>موجود</option>
-                <option value="outofstock" <?php selected($stock, 'outofstock'); ?>>ناموجود</option>
-            </select>
-
-            <select name="sort">
-                <option value="newest" <?php selected($sort, 'newest'); ?>>جدیدترین</option>
-                <option value="oldest" <?php selected($sort, 'oldest'); ?>>قدیمی‌ترین</option>
-                <option value="cheapest" <?php selected($sort, 'cheapest'); ?>>ارزان‌ترین</option>
-                <option value="priciest" <?php selected($sort, 'priciest'); ?>>گران‌ترین</option>
-            </select>
-
-            <label><input type="checkbox" name="only_not_imported" value="1" <?php checked($only_not_imported); ?>> فقط وارد‌نشده‌ها</label>
-
-            <button type="submit" class="button">اعمال فیلتر</button>
-            <a href="<?php echo esc_url(admin_url('admin.php?page=heymode-client-importer-products')); ?>" class="button">پاک‌کردن فیلترها</a>
+            <div class="hci-filters__top">
+                <div class="hci-field hci-field--search">
+                    <label for="hci-search" class="screen-reader-text">جستجو در نام محصول</label>
+                    <span class="hci-input-icon"><?php echo HCI_UI::icon('search'); ?><input type="search" id="hci-search" name="s" value="<?php echo esc_attr($search); ?>" placeholder="جستجو در نام محصول" enterkeyhint="search" autocomplete="off"></span>
+                </div>
+                <button type="button" class="hci-btn hci-filter-toggle" id="hci-filter-toggle" aria-expanded="false" aria-controls="hci-filter-sheet"><?php echo HCI_UI::icon('filter_list'); ?>فیلترها<?php if ($active > 0) : ?> <span class="hci-badge" aria-label="<?php echo esc_attr(HCI_UI::number($active) . ' فیلتر فعال'); ?>"><?php echo esc_html(HCI_UI::number($active)); ?></span><?php endif; ?></button>
+            </div>
+            <div class="hci-sheet-backdrop" id="hci-sheet-backdrop" hidden></div>
+            <div class="hci-filter-sheet" id="hci-filter-sheet" role="group" aria-label="فیلترها">
+                <div class="hci-sheet-head"><strong>فیلترها</strong><button type="button" class="hci-btn hci-sheet-close" id="hci-sheet-close" aria-label="بستن"><?php echo HCI_UI::icon('close'); ?></button></div>
+                <div class="hci-filters__grid">
+                    <div class="hci-field">
+                        <label for="hci-category">دسته‌ها</label>
+                        <div class="hci-select"><select id="hci-category" name="category">
+                            <option value="0">همه دسته‌ها</option>
+                            <?php foreach ($categories as $id => $name) : ?>
+                                <option value="<?php echo esc_attr((string) $id); ?>" <?php selected($category_id, $id); ?>><?php echo esc_html($name); ?></option>
+                            <?php endforeach; ?>
+                        </select><?php echo HCI_UI::icon('expand_more'); ?></div>
+                    </div>
+                    <div class="hci-field">
+                        <label for="hci-stock">وضعیت انبار</label>
+                        <div class="hci-select"><select id="hci-stock" name="stock">
+                            <option value="">همه وضعیت‌های انبار</option>
+                            <option value="instock" <?php selected($stock, 'instock'); ?>>موجود</option>
+                            <option value="outofstock" <?php selected($stock, 'outofstock'); ?>>ناموجود</option>
+                        </select><?php echo HCI_UI::icon('expand_more'); ?></div>
+                    </div>
+                    <div class="hci-field">
+                        <label for="hci-sort">ترتیب</label>
+                        <div class="hci-select"><select id="hci-sort" name="sort">
+                            <option value="newest" <?php selected($sort, 'newest'); ?>>جدیدترین</option>
+                            <option value="oldest" <?php selected($sort, 'oldest'); ?>>قدیمی‌ترین</option>
+                            <option value="cheapest" <?php selected($sort, 'cheapest'); ?>>ارزان‌ترین</option>
+                            <option value="priciest" <?php selected($sort, 'priciest'); ?>>گران‌ترین</option>
+                        </select><?php echo HCI_UI::icon('expand_more'); ?></div>
+                    </div>
+                    <div class="hci-field hci-field--check">
+                        <label class="hci-check"><input type="checkbox" name="only_not_imported" value="1" <?php checked($only_not_imported); ?>> فقط واردنشده‌ها</label>
+                    </div>
+                </div>
+                <div class="hci-filters__actions">
+                    <button type="submit" class="hci-btn hci-btn--primary" id="hci-filter-apply"><?php echo HCI_UI::icon('filter_list'); ?>اعمال فیلتر</button>
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=heymode-client-importer-products')); ?>" class="hci-btn">پاک کردن فیلترها</a>
+                </div>
+            </div>
         </form>
+        </section>
         <?php
-        self::render_refresh_button();
     }
 
     private static function render_card(array $item, bool $locked, string $badge_text = 'قبلاً ثبت شده'): void {
@@ -503,7 +538,11 @@ final class HCI_Products {
                 const el = document.getElementById('hci-selection-counter');
                 if (!el) return;
                 const count = Object.keys(selection).length;
-                el.textContent = count > 0 ? (count + ' محصول انتخاب‌شده') : '';
+                el.textContent = count > 0 ? (new Intl.NumberFormat('fa-IR').format(count) + ' محصول انتخاب شده') : '';
+                const bar = document.getElementById('hci-selbar');
+                if (bar) { bar.hidden = count === 0; }
+                const wrap = document.getElementById('hci-grid-form');
+                if (wrap && wrap.classList) { wrap.classList.toggle('hci-has-selection', count > 0); }
             }
 
             function syncCheckboxes() {

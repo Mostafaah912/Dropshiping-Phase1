@@ -111,6 +111,44 @@
         }
     }
 
+    // نوار فیلتر: روی موبایل فیلترها پشت دکمه‌ی «فیلترها» در یک ورقه‌ی پایین باز می‌شوند.
+    function initFilterSheet() {
+        var toggle = byId('hci-filter-toggle');
+        var sheet = byId('hci-filter-sheet');
+        if (!toggle || !sheet) { return; }
+        var app = document.querySelector('.hci-app');
+        if (app) { app.classList.add('hci-js'); }
+        var backdrop = byId('hci-sheet-backdrop');
+        function setOpen(open) {
+            sheet.classList.toggle('hci-is-open', open);
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (backdrop) { backdrop.hidden = !open; }
+            if (open) {
+                var first = sheet.querySelector('select, input, button');
+                if (first) { try { first.focus(); } catch (e) { /* ignore */ } }
+            } else {
+                try { toggle.focus(); } catch (e) { /* ignore */ }
+            }
+        }
+        toggle.addEventListener('click', function () { setOpen(!sheet.classList.contains('hci-is-open')); });
+        var close = byId('hci-sheet-close');
+        if (close) { close.addEventListener('click', function () { setOpen(false); }); }
+        if (backdrop) { backdrop.addEventListener('click', function () { setOpen(false); }); }
+        document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && sheet.classList.contains('hci-is-open')) { setOpen(false); } });
+        // حالت «در حال بارگذاری» برای اعمال فیلتر و دریافت دوباره
+        var forms = [['hci-filter-form', 'hci-filter-apply'], ['hci-refresh-form', 'hci-refresh-btn']];
+        forms.forEach(function (pair) {
+            var f = byId(pair[0]);
+            var b = byId(pair[1]);
+            if (f && b) {
+                f.addEventListener('submit', function () {
+                    b.classList.add('hci-is-loading');
+                    window.setTimeout(function () { b.disabled = true; }, 0);
+                });
+            }
+        });
+    }
+
     function initManualForm() {
         var form = byId('hci-manual-form');
         if (!form) { return; }
@@ -124,6 +162,7 @@
     }
 
     function init() {
+        initFilterSheet();
         initManualForm();
         initActiveTab();
         initPricingPreview();

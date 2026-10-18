@@ -722,6 +722,7 @@ class WC_Product {
         'short_description' => '',
         'sku' => '',
         'regular_price' => '',
+        'sale_price' => '',
         'price' => '',
         'manage_stock' => false,
         'stock_quantity' => null,
@@ -733,13 +734,27 @@ class WC_Product {
         'attributes' => array(),
     );
 
+    protected array $original = array();
+
     public function __construct(int $id = 0) {
         if ($id > 0 && isset($GLOBALS['__fake_wc_products'][$id])) {
             $this->id = $id;
             $this->data = $GLOBALS['__fake_wc_products'][$id]['data'];
             $this->product_type = $GLOBALS['__fake_wc_products'][$id]['type'];
         }
+        $this->original = $this->data;
     }
+
+    /** مثل WC_Data::get_changes(): فقط ویژگی‌هایی که با مقدار خوانده‌شده فرق دارند (مقدار جدید). */
+    public function get_changes(): array {
+        $out = array();
+        foreach ($this->data as $k => $v) {
+            if (($this->original[$k] ?? null) !== $v) { $out[$k] = $v; }
+        }
+        return $out;
+    }
+    public function set_sale_price($v): void { $this->data['sale_price'] = (string) $v; }
+    public function get_sale_price(): string { return (string) ($this->data['sale_price'] ?? ''); }
 
     public function get_id(): int { return $this->id; }
     public function get_type(): string { return $this->product_type; }
@@ -800,6 +815,7 @@ class WC_Product {
             $this->id = $GLOBALS['__fake_wc_next_id']++;
         }
         $GLOBALS['__fake_wc_products'][$this->id] = array('type' => $this->product_type, 'data' => $this->data);
+        $this->original = $this->data;
         if (!empty($this->data['sku'])) {
             $GLOBALS['__fake_wc_sku_index'][$this->data['sku']] = $this->id;
         }
@@ -1052,6 +1068,11 @@ function update_post_meta(int $post_id, string $key, $value): bool {
     return true;
 }
 
+function delete_post_meta(int $post_id, string $key, $value = ''): bool {
+    unset($GLOBALS['__fake_postmeta'][$post_id][$key]);
+    return true;
+}
+
 function get_post_meta(int $post_id, string $key = '', bool $single = false) {
     if ($key === '') {
         return $GLOBALS['__fake_postmeta'][$post_id] ?? array();
@@ -1142,6 +1163,7 @@ require_once HCI_REPO_ROOT . '/includes/class-hci-connection.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-source-client.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-pricing.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-brand-filter.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-manual.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-ui.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-products.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-import.php';

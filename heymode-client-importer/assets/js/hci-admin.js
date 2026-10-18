@@ -111,7 +111,20 @@
         }
     }
 
+    function initManualForm() {
+        var form = byId('hci-manual-form');
+        if (!form) { return; }
+        form.addEventListener('submit', function () {
+            var bar = byId('hci-manual-progress');
+            if (bar) { bar.hidden = false; }
+            window.setTimeout(function () {
+                Array.prototype.forEach.call(form.querySelectorAll('button'), function (b) { b.disabled = true; });
+            }, 0);
+        });
+    }
+
     function init() {
+        initManualForm();
         initActiveTab();
         initPricingPreview();
         initTypedConfirm();

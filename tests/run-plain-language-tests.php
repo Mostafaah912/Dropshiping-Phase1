@@ -277,5 +277,28 @@ delete_transient('hci_products_cache');
 $_GET = array('page' => 'heymode-client-importer-products');
 pl_check_state('محصولات: بدون اتصال', pl_render(fn () => HCI_Products::render_grid_page()));
 
+
+// مرحله ۷ کار ۵: گزینه‌ی تغییر دستی و فهرست مدیریت
+test_section('مرحله ۷ — تغییر دستی: تب قیمت‌گذاری و کارت فهرست در صفحه‌ی بروزرسانی');
+$GLOBALS['__test_options']['hci_manual_policy'] = 'keep';
+foreach (array(1, 2) as $k) {
+    $mp = new WC_Product_Simple(); $mp->set_name($k === 1 ? 'محصول دستی اول' : 'محصول دستی دوم'); $mp->set_regular_price('120000'); $mid = $mp->save();
+    update_post_meta($mid, '_hci_manual_price_at', time() - 600 * $k);
+    if ($k === 2) { update_post_meta($mid, '_hci_manual_stock_at', time()); update_post_meta($mid, '_hci_source_active', 0); update_post_meta($mid, '_hci_source_price', '100000.0000'); }
+}
+pl_conn_state('connected');
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'pricing');
+pl_check_state('قیمت‌گذاری: گزینه‌ی تغییر دستی (انتخاب ۲)', pl_render(fn () => HCI_Admin::render_page()));
+$_GET = array();
+$manualHtml = pl_render(fn () => HCI_Sync::render_page());
+pl_check_state('بروزرسانی: کارت فهرست تغییر دستی', $manualHtml);
+test_assert(strpos($manualHtml, 'hci-manual-list') !== false && strpos($manualHtml, 'در هی‌مد دیگر موجود نیست') !== false, 'کارت فهرست و نشان «در هی‌مد دیگر موجود نیست» رندر شد');
+foreach (array('manual_returned', 'manual_failed', 'manual_none') as $n) {
+    set_transient('hci_manual_result_4', array('returned' => 2, 'price_updated' => 1, 'stock_updated' => 0, 'code' => 'fetch_failed'), 60);
+    $_GET = array('hci_notice' => $n);
+    pl_check_state("بروزرسانی: اعلان {$n}", pl_render(fn () => HCI_Sync::render_page()));
+}
+$GLOBALS['__test_options']['hci_manual_policy'] = 'overwrite';
+
 echo "\n=== جمع‌بندی ===\nPASS: {$GLOBALS['__test_passes']}\nFAIL: {$GLOBALS['__test_failures']}\n";
 exit($GLOBALS['__test_failures'] > 0 ? 1 : 0);

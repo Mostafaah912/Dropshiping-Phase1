@@ -32,6 +32,7 @@ final class HCI_Sync {
         add_action('admin_post_hci_reconcile_now', array(__CLASS__, 'handle_reconcile_now'));
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 20);
         add_action('admin_post_hci_sync_now', array(__CLASS__, 'handle_sync_now'));
+        add_action('admin_post_hci_manual_return', array(__CLASS__, 'handle_manual_return'));
     }
 
     /**
@@ -117,6 +118,7 @@ final class HCI_Sync {
             'deactivated' => 0,
             'errors' => 0,
             'missing' => 0,
+            'skipped_manual' => 0,
             'message' => '',
             'kind' => 'reconcile',
             'cursor_before' => (string) get_option(self::CURSOR_OPTION, ''),
@@ -143,7 +145,7 @@ final class HCI_Sync {
                 break;
             }
             $counts = self::apply_items($batch['items'], $parent_by_source_id, $imported_variations);
-            foreach (array('checked', 'price_updated', 'stock_updated', 'deactivated', 'errors') as $key) {
+            foreach (array('checked', 'price_updated', 'stock_updated', 'deactivated', 'errors', 'skipped_manual') as $key) {
                 $summary[$key] += $counts[$key];
             }
             $summary['error_samples'] = array_slice(array_merge($summary['error_samples'], $counts['error_samples']), 0, 5);
@@ -182,6 +184,75 @@ final class HCI_Sync {
         check_admin_referer('hci_sync_now');
         self::run_daily_sync(true);
         wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer-sync', 'hci_notice' => 'synced'), admin_url('admin.php')));
+        exit;
+    }
+
+    /**
+     * «برگرداندن به بروزرسانی خودکار»: علامت دستی موردهای انتخابی پاک و همان‌ها بلافاصله با هی‌مد یکی می‌شوند
+     * (همان مسیر بروزرسانی تکی/گروهی: دریافت وضعیت تازه‌ی والدهایشان و اعمال با apply_items). موردهای دیگری که هنوز
+     * علامت دارند (مثل محصول B) با گزینه‌ی «به حال خودش بگذار» همچنان رد می‌شوند. اگر دریافت از هی‌مد ناموفق باشد،
+     * هیچ علامتی پاک نمی‌شود.
+     *
+     * @param int[] $dest_ids شناسه‌ی محصول یا تنوع در فروشگاه
+     * @return array<string,mixed>
+     */
+    public static function return_to_auto(array $dest_ids): array {
+        $dest_ids = array_values(array_unique(array_filter(array_map('intval', $dest_ids))));
+        $result = array('success' => true, 'returned' => count($dest_ids), 'checked' => 0, 'price_updated' => 0, 'stock_updated' => 0, 'deactivated' => 0, 'errors' => 0, 'skipped_manual' => 0, 'code' => '');
+        if (!$dest_ids) {
+            return $result;
+        }
+        $source_ids = array();
+        foreach ($dest_ids as $id) {
+            $product = wc_get_product($id);
+            $owner = $product && $product->get_type() === 'variation' ? (int) $product->get_parent_id() : $id;
+            $sid = (int) get_post_meta($owner, HCI_Import::SOURCE_PRODUCT_META_KEY, true);
+            if ($sid > 0) {
+                $source_ids[$sid] = $sid;
+            }
+        }
+        $items = array();
+        foreach (array_chunk(array_values($source_ids), self::RECONCILE_CHUNK) as $chunk) {
+            $batch = HCI_Source_Client::get_products_batch($chunk);
+            if (!$batch['success']) {
+                return array_merge($result, array('success' => false, 'returned' => 0, 'code' => !empty($batch['blocked']) ? 'blocked' : (!empty($batch['not_supported']) ? 'reconcile_unsupported' : 'fetch_failed')));
+            }
+            $items = array_merge($items, (array) $batch['items']);
+        }
+        foreach ($dest_ids as $id) {
+            HCI_Manual::clear($id);
+            // قیمتِ فعلی مبنای مقایسه می‌شود تا همین الان دوباره «تغییر دستی» دیده نشود و بروزرسانی بنویسد.
+            $current = wc_get_product($id);
+            if ($current) {
+                HCI_Manual::remember_written_price($id, (string) $current->get_regular_price());
+            }
+        }
+        $parent_by_source_id = array();
+        foreach (HCI_DB::get_imported_parent_rows() as $prow) {
+            $parent_by_source_id[(int) $prow['source_product_id']] = $prow;
+        }
+        $variations = HCI_DB::get_imported_variation_rows_for_parents(array_keys($parent_by_source_id));
+        $counts = HCI_Manual::silently(static fn () => self::apply_items($items, $parent_by_source_id, $variations));
+        foreach (array('checked', 'price_updated', 'stock_updated', 'deactivated', 'errors', 'skipped_manual') as $key) {
+            $result[$key] = (int) $counts[$key];
+        }
+        return $result;
+    }
+
+    public static function handle_manual_return(): void {
+        if (!current_user_can(self::CAPABILITY)) {
+            wp_die(esc_html__('Access denied.', 'heymode-client-importer'));
+        }
+        check_admin_referer('hci_manual_return');
+        $scope = isset($_POST['scope']) ? sanitize_key(wp_unslash($_POST['scope'])) : 'selected';
+        $ids = $scope === 'all' ? HCI_Manual::marked_ids() : array_map('intval', (array) wp_unslash($_POST['ids'] ?? array()));
+        $notice = 'manual_none';
+        if ($ids) {
+            $result = self::return_to_auto($ids);
+            set_transient('hci_manual_result_' . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS);
+            $notice = !empty($result['success']) ? 'manual_returned' : 'manual_failed';
+        }
+        wp_safe_redirect(add_query_arg(array('page' => 'heymode-client-importer-sync', 'hci_notice' => $notice), admin_url('admin.php')));
         exit;
     }
 
@@ -376,6 +447,17 @@ final class HCI_Sync {
         } elseif ($notice === 'reconcile_failed') {
             $rs = get_option(self::RECONCILE_SUMMARY_OPTION, null);
             echo self::status_note('warn', 'بررسی کامل انجام نشد. ' . esc_html(self::explain_failure(is_array($rs) ? $rs : array())), 'warning', true);
+        } elseif ($notice === 'manual_returned' || $notice === 'manual_failed' || $notice === 'manual_none') {
+            $mr = get_transient('hci_manual_result_' . get_current_user_id());
+            delete_transient('hci_manual_result_' . get_current_user_id());
+            if ($notice === 'manual_none') {
+                echo self::status_note('info', 'محصولی انتخاب نشده بود.', 'info');
+            } elseif ($notice === 'manual_failed') {
+                echo self::status_note('warn', 'محصولی برنگشت. ' . esc_html(self::explain_failure(is_array($mr) ? $mr : array())), 'warning', true);
+            } else {
+                $mr = is_array($mr) ? $mr : array();
+                echo self::status_note('ok', esc_html(HCI_UI::number((int) ($mr['returned'] ?? 0)) . ' مورد به بروزرسانی خودکار برگشت و همین الان بروز شد: قیمت ' . HCI_UI::number((int) ($mr['price_updated'] ?? 0)) . ' و موجودی ' . HCI_UI::number((int) ($mr['stock_updated'] ?? 0)) . ' مورد تغییر کرد.'), 'check_circle');
+            }
         } elseif ($notice === 'synced') {
             $ok = $summary !== null && !empty($summary['success']) && (int) ($summary['errors'] ?? 0) === 0;
             echo $ok
@@ -407,7 +489,14 @@ final class HCI_Sync {
         <section class="hci-panel" aria-labelledby="hci-how-title">
             <div class="hci-panel__head" style="margin-bottom:12px"><h2 class="hci-panel__title" id="hci-how-title"><?php echo HCI_UI::icon('info'); ?>بروزرسانی چه کار می‌کند؟</h2></div>
             <p>هر روز صبح ساعت ۶، قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید با هی‌مد یکی می‌شود. نام، عکس و توضیحات محصول هرگز تغییر نمی‌کند. اگر محصولی در هی‌مد تمام شود یا حذف شود، در سایت شما «ناموجود» می‌شود و پاک نمی‌شود.</p>
-            <div class="hci-note hci-note--warn hci-note--inline" style="margin-bottom:0"><?php echo HCI_UI::icon('notifications_active'); ?><div><strong>نکته مهم:</strong> اگر قیمت یکی از این محصولات را خودتان در ووکامرس تغییر دهید، در بروزرسانی بعدی دوباره طبق فرمول قیمت‌گذاری برمی‌گردد.</div></div>
+            <?php $manual_count = HCI_Manual::count(); ?>
+            <div class="hci-note hci-note--warn hci-note--inline" style="margin-bottom:0"><?php echo HCI_UI::icon('notifications_active'); ?><div><strong>نکته مهم:</strong>
+                <?php if (HCI_Manual::is_keep()) : ?>
+                    محصولاتی که قیمت یا موجودی‌شان را خودتان تغییر دهید بروزرسانی نمی‌شوند. الان <?php echo esc_html(HCI_UI::number($manual_count)); ?> محصول در این حالت است. <a href="#hci-manual-list">دیدن فهرست</a>
+                <?php else : ?>
+                    اگر قیمت یکی از این محصولات را خودتان در ووکامرس تغییر دهید، در بروزرسانی بعدی دوباره طبق فرمول قیمت‌گذاری برمی‌گردد.
+                <?php endif; ?>
+            </div></div>
         </section>
 
         <h2 class="hci-section-title" style="margin-top:0">در آخرین بروزرسانی چه شد؟</h2>
@@ -420,6 +509,9 @@ final class HCI_Sync {
                 <div class="hci-stat hci-stat--warn"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['stock_updated'] ?? 0))); ?></span><span class="hci-stat__label">موجودی تغییر کرد</span></div>
                 <div class="hci-stat"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['deactivated'] ?? 0))); ?></span><span class="hci-stat__label">ناموجود شد</span></div>
                 <div class="hci-stat <?php echo $errs > 0 ? 'hci-stat--warn' : 'hci-stat--ok'; ?>"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number($errs)); ?></span><span class="hci-stat__label">مشکل داشت</span></div>
+                <?php if (HCI_Manual::is_keep() || (int) ($summary['skipped_manual'] ?? 0) > 0) : ?>
+                    <div class="hci-stat hci-stat--warn"><span class="hci-stat__num"><?php echo esc_html(HCI_UI::number((int) ($summary['skipped_manual'] ?? 0))); ?></span><span class="hci-stat__label">محصول رد شد چون خودتان تغییرش داده‌اید</span></div>
+                <?php endif; ?>
             </div>
             <?php if ($errs > 0) : ?>
                 <?php echo self::status_note('warn', esc_html(self::FAILURE_TEXT['partial_errors']), 'warning'); ?>
@@ -430,6 +522,8 @@ final class HCI_Sync {
             </div>
             <p class="hci-help" style="margin:0 0 24px"><?php echo esc_html($summary === null ? 'هنوز بروزرسانی‌ای انجام نشده است.' : 'در آخرین تلاش چیزی تغییر نکرد؛ قیمت و موجودی فروشگاه شما دست‌نخورده است.'); ?></p>
         <?php endif; ?>
+
+        <?php self::render_manual_card(); ?>
 
         <details class="hci-details">
             <summary><?php echo HCI_UI::icon('help'); ?>بیشتر بدانید <span class="hci-details__more">مشاهده جزئیات <?php echo HCI_UI::icon('expand_more'); ?></span></summary>
@@ -453,6 +547,76 @@ final class HCI_Sync {
         </details>
         <?php
         HCI_UI::page_close();
+    }
+
+    private const MANUAL_PER_PAGE = 20;
+
+    /** کارت «محصولاتی که خودتان تغییر داده‌اید» (فقط با گزینه‌ی «به حال خودش بگذار» یا وقتی علامتی هست). */
+    private static function render_manual_card(): void {
+        $count = HCI_Manual::count();
+        if (!HCI_Manual::is_keep() && $count === 0) {
+            return;
+        }
+        $search = isset($_GET['hci_ms']) ? sanitize_text_field(wp_unslash($_GET['hci_ms'])) : '';
+        $page = isset($_GET['hci_mp']) ? max(1, (int) $_GET['hci_mp']) : 1;
+        $data = HCI_Manual::rows($search, $page, self::MANUAL_PER_PAGE);
+        $base = admin_url('admin.php?page=heymode-client-importer-sync');
+        ?>
+        <section class="hci-panel" id="hci-manual-list" aria-labelledby="hci-manual-title">
+            <div class="hci-panel__head">
+                <h2 class="hci-panel__title" id="hci-manual-title"><?php echo HCI_UI::icon('lock'); ?>محصولاتی که خودتان تغییر داده‌اید</h2>
+                <span class="hci-chip hci-chip--warn"><?php echo esc_html(HCI_UI::number($count)); ?> مورد</span>
+            </div>
+            <?php if ($count === 0) : ?>
+                <p class="hci-help" style="margin:0">هیچ محصولی را خودتان تغییر نداده‌اید یا همه‌شان بروزرسانی می‌شوند.</p>
+            <?php else : ?>
+                <form method="get" action="<?php echo esc_url(admin_url('admin.php')); ?>" class="hci-field" style="max-width:none;margin-bottom:16px;display:flex;gap:8px;flex-wrap:wrap">
+                    <input type="hidden" name="page" value="heymode-client-importer-sync">
+                    <label class="screen-reader-text" for="hci_ms">جستجو در نام یا کد محصول</label>
+                    <input type="text" id="hci_ms" name="hci_ms" value="<?php echo esc_attr($search); ?>" placeholder="جستجو در نام یا کد محصول" style="max-width:360px">
+                    <button type="submit" class="hci-btn">جستجو</button>
+                </form>
+                <?php if (!$data['rows']) : ?>
+                    <p class="hci-help">محصولی با این جستجو پیدا نشد.</p>
+                <?php else : ?>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" id="hci-manual-form">
+                    <input type="hidden" name="action" value="hci_manual_return">
+                    <?php wp_nonce_field('hci_manual_return'); ?>
+                    <div class="hci-table-wrap">
+                    <table class="hci-table" id="hci-manual-table">
+                        <thead><tr><th><span class="screen-reader-text">انتخاب</span></th><th>نام</th><th>چه چیزی تغییر کرده</th><th>زمان تغییر</th><th>قیمت فعلی در سایت شما</th><th>قیمت طبق هی‌مد و فرمول</th></tr></thead>
+                        <tbody>
+                        <?php foreach ($data['rows'] as $row) : ?>
+                            <tr>
+                                <td data-label=""><input type="checkbox" name="ids[]" value="<?php echo esc_attr((string) $row['id']); ?>" aria-label="انتخاب <?php echo esc_attr($row['name']); ?>"></td>
+                                <td data-label="نام"><a href="<?php echo esc_url(admin_url('post.php?post=' . (int) $row['owner_id'] . '&action=edit')); ?>"><?php echo esc_html($row['name']); ?></a>
+                                    <?php if ($row['inactive']) : ?><br><span class="hci-tag hci-tag--warn"><?php echo HCI_UI::icon('warning'); ?>در هی‌مد دیگر موجود نیست</span><?php endif; ?></td>
+                                <td data-label="چه چیزی تغییر کرده"><?php if ($row['price'] > 0) : ?><span class="hci-tag hci-tag--info">قیمت</span> <?php endif; ?><?php if ($row['stock'] > 0) : ?><span class="hci-tag hci-tag--info">موجودی</span><?php endif; ?></td>
+                                <td data-label="زمان تغییر"><?php echo esc_html(HCI_UI::jalali_date((int) $row['at'])); ?></td>
+                                <td data-label="قیمت فعلی در سایت شما"><?php echo esc_html($row['current'] !== '' ? HCI_UI::price((float) $row['current']) : '—'); ?></td>
+                                <td data-label="قیمت طبق هی‌مد و فرمول"><?php echo esc_html($row['source_price'] !== null ? HCI_UI::price((float) $row['source_price']) : 'هنوز مشخص نیست'); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                    </div>
+                    <div class="hci-actions" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+                        <button type="submit" name="scope" value="selected" class="hci-btn hci-btn--primary" id="hci-manual-selected"><?php echo HCI_UI::icon('sync'); ?>برگرداندن انتخاب‌شده‌ها به بروزرسانی خودکار</button>
+                        <button type="submit" name="scope" value="all" class="hci-btn" id="hci-manual-all">برگرداندن همه</button>
+                    </div>
+                    <div class="hci-progress" id="hci-manual-progress" role="progressbar" aria-label="در حال بروزرسانی" hidden><span></span></div>
+                </form>
+                <?php if ($data['pages'] > 1) : ?>
+                    <nav class="hci-pager" aria-label="صفحه‌بندی" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">
+                        <?php for ($p = 1; $p <= $data['pages']; $p++) : ?>
+                            <a class="hci-btn<?php echo $p === $data['page'] ? ' hci-btn--primary' : ''; ?>" style="min-width:44px;padding:0 12px" href="<?php echo esc_url(add_query_arg(array('hci_ms' => $search, 'hci_mp' => $p), $base) . '#hci-manual-list'); ?>"<?php echo $p === $data['page'] ? ' aria-current="page"' : ''; ?>><?php echo esc_html(HCI_UI::number($p)); ?></a>
+                        <?php endfor; ?>
+                    </nav>
+                <?php endif; ?>
+                <?php endif; ?>
+            <?php endif; ?>
+        </section>
+        <?php
     }
 
     private static function render_history_table(): void {
@@ -604,6 +768,7 @@ final class HCI_Sync {
         $stock_updated = $counts['stock_updated'];
         $deactivated = $counts['deactivated'];
         $errors = $counts['errors'];
+        $skipped_manual = $counts['skipped_manual'];
         $error_samples = $counts['error_samples'];
 
         // Cursor فقط وقتی جلو می‌رود که هیچ محصولی خطا نداده باشد؛ وگرنه
@@ -623,6 +788,7 @@ final class HCI_Sync {
             'stock_updated' => $stock_updated,
             'deactivated' => $deactivated,
             'errors' => $errors,
+            'skipped_manual' => $skipped_manual,
             'message' => '',
             'kind' => $kind,
             'cursor_before' => $cursor,
@@ -641,6 +807,7 @@ final class HCI_Sync {
         $stock_updated = 0;
         $deactivated = 0;
         $errors = 0;
+        $skipped_manual = 0;
         $error_samples = array();
         $note = static function (Throwable $e) use (&$error_samples): void {
             if (count($error_samples) < 5) {
@@ -660,7 +827,8 @@ final class HCI_Sync {
                 $is_variable_parent = $variation_rows || ($parent_product && $parent_product->get_type() === 'variable');
                 $parent_active = isset($item['is_active']) ? (bool) $item['is_active'] : true;
 
-                if ($is_variable_parent && !$parent_active) {
+                $parent_manual = $is_variable_parent && HCI_Manual::parent_is_manual((int) $parent_row['dest_product_id']);
+                if ($is_variable_parent && !$parent_active && !$parent_manual) {
                     // والد Variable در مبدا غیرفعال شد: مبدا تنوع‌هایش را در delta
                     // نمی‌فرستد، پس همه تنوع‌های وارد‌شده اینجا ناموجود می‌شوند.
                     try {
@@ -690,6 +858,7 @@ final class HCI_Sync {
                         $price_updated += $outcome['price_updated'] ? 1 : 0;
                         $stock_updated += $outcome['stock_updated'] ? 1 : 0;
                         $deactivated += $outcome['deactivated'] ? 1 : 0;
+                        $skipped_manual += !empty($outcome['skipped_manual']) ? 1 : 0;
                     } catch (Throwable $e) {
                         $errors++;
                         $note($e);
@@ -714,6 +883,7 @@ final class HCI_Sync {
                     $price_updated += $outcome['price_updated'] ? 1 : 0;
                     $stock_updated += $outcome['stock_updated'] ? 1 : 0;
                     $deactivated += $outcome['deactivated'] ? 1 : 0;
+                    $skipped_manual += !empty($outcome['skipped_manual']) ? 1 : 0;
                     $any_variation_changed = $any_variation_changed || $outcome['price_updated'] || $outcome['stock_updated'] || $outcome['deactivated'];
                 } catch (Throwable $e) {
                     $errors++;
@@ -721,7 +891,7 @@ final class HCI_Sync {
                 }
             }
             // وضعیت والد Variable از روی تنوع‌ها دوباره حساب می‌شود.
-            if ($any_variation_changed && $parent_row) {
+            if ($any_variation_changed && $parent_row && !HCI_Manual::parent_is_manual((int) $parent_row['dest_product_id'])) {
                 try {
                     HCI_Import::refresh_variable_parent(
                         (int) $parent_row['dest_product_id'],
@@ -734,7 +904,7 @@ final class HCI_Sync {
             }
         }
 
-        return compact('checked', 'price_updated', 'stock_updated', 'deactivated', 'errors', 'error_samples');
+        return compact('checked', 'price_updated', 'stock_updated', 'deactivated', 'errors', 'error_samples', 'skipped_manual');
     }
 
     /**
@@ -745,9 +915,13 @@ final class HCI_Sync {
         $changed = false;
         foreach ($variation_rows as $vrow) {
             $variation = wc_get_product((int) $vrow['dest_variation_id']);
+            if ($variation && HCI_Manual::is_keep() && HCI_Manual::is_manual((int) $vrow['dest_variation_id'])) {
+                HCI_Manual::remember_source((int) $vrow['dest_variation_id'], null, false);
+                continue; // تنوعی که خودتان تغییر داده‌اید رد می‌شود
+            }
             if ($variation && $variation->get_stock_status() !== 'outofstock') {
                 $variation->set_stock_status('outofstock');
-                $variation->save();
+                HCI_Manual::silently(static fn () => $variation->save());
                 $changed = true;
             }
         }
@@ -755,10 +929,10 @@ final class HCI_Sync {
         if ($parent && $parent->get_stock_status() !== 'outofstock') {
             $changed = true;
         }
-        HCI_Import::refresh_variable_parent(
+        HCI_Manual::silently(static fn () => HCI_Import::refresh_variable_parent(
             (int) $parent_row['dest_product_id'],
             array_map(static fn (array $r): int => (int) $r['dest_variation_id'], $variation_rows)
-        );
+        ));
         return $changed;
     }
 
@@ -821,7 +995,7 @@ final class HCI_Sync {
      * نمی‌شود. فقط وقتی مقدار واقعاً تغییر کرده save() صدا زده می‌شود.
      */
     private static function apply_item_update(int $dest_id, array $item): array {
-        $outcome = array('price_updated' => false, 'stock_updated' => false, 'deactivated' => false);
+        $outcome = array('price_updated' => false, 'stock_updated' => false, 'deactivated' => false, 'skipped_manual' => false);
         if ($dest_id <= 0) {
             return $outcome;
         }
@@ -830,13 +1004,20 @@ final class HCI_Sync {
             return $outcome;
         }
 
+        // تغییر دستی کارمند (با گزینه‌ی «به حال خودش بگذار»): قیمت و موجودی این مورد کاملاً رد می‌شود.
+        if (HCI_Manual::should_skip($product, $item)) {
+            $outcome['skipped_manual'] = true;
+            return $outcome;
+        }
+
         $is_active = array_key_exists('is_active', $item) ? (bool) $item['is_active'] : true;
         if (!$is_active) {
             if ($product->get_stock_status() !== 'outofstock') {
                 $product->set_stock_status('outofstock');
-                $product->save();
+                HCI_Manual::silently(static fn () => $product->save());
                 $outcome['deactivated'] = true;
             }
+            HCI_Manual::clear($dest_id);
             return $outcome;
         }
 
@@ -869,8 +1050,13 @@ final class HCI_Sync {
         }
 
         if ($changed) {
-            $product->save();
+            HCI_Manual::silently(static fn () => $product->save());
         }
+        if ($raw_price !== null) {
+            HCI_Manual::remember_written_price($dest_id, (string) $product->get_regular_price());
+        }
+        // با گزینه‌ی «دوباره مطابق هی‌مد»، بروزرسانی بازنویسی کرده و علامت‌های دستی پاک می‌شوند.
+        HCI_Manual::clear($dest_id);
 
         return $outcome;
     }

@@ -557,7 +557,7 @@ final class HCI_Import {
         $previous = self::$heartbeat_id;
         self::$heartbeat_id = $source_product_id;
         try {
-            return self::process_claimed_row_inner($source_product_id);
+            return HCI_Manual::silently(static fn () => self::process_claimed_row_inner($source_product_id));
         } finally {
             self::$heartbeat_id = $previous;
         }
@@ -927,7 +927,7 @@ final class HCI_Import {
             if ($price !== null) {
                 $product->set_price($price);
             }
-            $product->save();
+            HCI_Manual::silently(static fn () => $product->save());
             $fixed++;
             if ($product->get_type() === 'variation') {
                 $touched_parents[(int) $product->get_parent_id()] = true;
@@ -1118,7 +1118,12 @@ final class HCI_Import {
 
         self::apply_stock($product, $payload['stock_quantity'] ?? null, $payload['stock_status'] ?? null);
 
-        return (int) $product->save();
+        $saved_id = (int) $product->save();
+        if (!$price_missing) {
+            HCI_Manual::remember_written_price($saved_id, (string) $product->get_regular_price());
+            HCI_Manual::remember_source($saved_id, HCI_Pricing::normalize_raw_price($payload['price'] ?? null), true);
+        }
+        return $saved_id;
     }
 
     /**
@@ -1247,6 +1252,8 @@ final class HCI_Import {
                 if (!$existing_product) {
                     self::$run['variations'][] = $saved_dest_variation_id;
                 }
+                HCI_Manual::remember_written_price($saved_dest_variation_id, (string) $variation_product->get_regular_price());
+                HCI_Manual::remember_source($saved_dest_variation_id, HCI_Pricing::normalize_raw_price($variation_payload['price'] ?? null), true);
 
                 HCI_DB::upsert_variation_map(
                     $parent_source_id,
@@ -1360,7 +1367,7 @@ final class HCI_Import {
         }
         $parent->set_manage_stock(false);
         $parent->set_stock_status($any_in_stock ? 'instock' : 'outofstock');
-        $parent->save();
+        HCI_Manual::silently(static fn () => $parent->save());
 
         if (class_exists('WC_Product_Variable') && method_exists('WC_Product_Variable', 'sync')) {
             WC_Product_Variable::sync($parent_id);

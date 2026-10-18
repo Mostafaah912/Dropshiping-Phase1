@@ -254,6 +254,15 @@ body.hci-screen, body.hci-screen #wpwrap { background: #eff4fa; }
 /* جدول بازبینی داخل کادر قابل اسکرول (صفحه اسکرول افقی ندارد) */
 .hci-app .hci-table-wrap > .widefat { min-width: 760px; }
 
+/* گزینه‌های رادیویی (کارت‌های انتخاب) */
+.hci-app .hci-radios { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; }
+.hci-app .hci-radio { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: var(--hci-radius); background: var(--hci-bg); cursor: pointer; font-size: 14px; }
+.hci-app .hci-radio input[type="radio"] { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--hci-primary); }
+.hci-app .hci-radio > span { display: block; min-width: 0; }
+.hci-app .hci-radio .hci-help { display: block; margin-top: 4px; }
+.hci-app .hci-radio:has(input:checked) { box-shadow: inset 0 0 0 2px var(--hci-primary); background: #fff; }
+.hci-app .hci-radio:has(input:focus-visible) { outline: 3px solid var(--hci-primary); outline-offset: 2px; }
+
 /* هشدار «بخشی از توضیح حذف شد» */
 .hci-app .hci-brand-note { margin-top: 8px; font-size: 12px; line-height: 20px; }
 .hci-app .hci-brand-note summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; padding: 0 8px; border-radius: var(--hci-radius-sm); background: var(--hci-warning-bg); color: var(--hci-warning); box-shadow: inset 0 0 0 1px var(--hci-warning-line); font-weight: 600; }
@@ -282,7 +291,7 @@ body.hci-screen, body.hci-screen #wpwrap { background: #eff4fa; }
     .hci-details > summary { padding: 12px 16px; }
     .hci-details__body { padding: 0 16px 16px; }
     .hci-subpanel { flex-direction: column; align-items: stretch; }
-    .hci-subpanel .hci-btn, .hci-panel form > .hci-btn, form.hci-panel > .hci-btn, .hci-panel .hci-btn--block { width: 100%; }
+    .hci-subpanel .hci-btn, .hci-panel form > .hci-btn, form.hci-panel > .hci-btn, .hci-panel > .hci-btn, .hci-panel .hci-btn--block { width: 100%; }
     .hci-stats { grid-template-columns: repeat(2, 1fr); gap: 12px; }
     .hci-stats > .hci-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .hci-btn, .hci-app .button { min-height: 44px; }

@@ -187,10 +187,11 @@ final class HCI_Admin {
         ?>
         <p class="hci-formula"><?php echo HCI_UI::icon('info'); ?>قیمت فروش = (قیمت هی‌مد + مبلغ اضافه) و بعد درصد سود روی آن</p>
 
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="hci-pricing-form" novalidate>
+            <input type="hidden" name="action" value="hci_save_pricing">
+            <?php wp_nonce_field('hci_save_pricing'); ?>
         <div class="hci-grid-2">
-            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" class="hci-panel" novalidate>
-                <input type="hidden" name="action" value="hci_save_pricing">
-                <?php wp_nonce_field('hci_save_pricing'); ?>
+            <div class="hci-panel">
                 <div class="hci-panel__head"><h2 class="hci-panel__title"><?php echo HCI_UI::icon('tune'); ?>قوانین محاسبه و ورود</h2></div>
 
                 <div class="hci-field">
@@ -229,7 +230,7 @@ final class HCI_Admin {
                 </div>
 
                 <button type="submit" class="hci-btn hci-btn--primary"><?php echo HCI_UI::icon('save'); ?>ذخیره تنظیمات</button>
-            </form>
+            </div>
 
             <section class="hci-panel hci-preview" aria-labelledby="hci-preview-title">
                 <div class="hci-panel__head">
@@ -253,6 +254,27 @@ final class HCI_Admin {
                 <p class="hci-help">قیمت به نزدیک‌ترین تومان گرد می‌شود.</p>
             </section>
         </div>
+
+        <?php $policy = $form ? (string) ($form['raw']['manual_policy'] ?? HCI_Manual::policy()) : HCI_Manual::policy(); ?>
+        <section class="hci-panel" aria-labelledby="hci-manual-title">
+            <div class="hci-panel__head" style="margin-bottom:12px"><h2 class="hci-panel__title" id="hci-manual-title"><?php echo HCI_UI::icon('lock'); ?>اگر خودم قیمت یا موجودی محصولی را تغییر دادم</h2></div>
+            <fieldset class="hci-radios">
+                <legend class="screen-reader-text">رفتار بروزرسانی با محصولی که خودتان تغییر داده‌اید</legend>
+                <label class="hci-radio">
+                    <input type="radio" name="manual_policy" value="overwrite" <?php checked($policy !== 'keep'); ?>>
+                    <span><strong>در بروزرسانی بعدی دوباره مطابق هی‌مد و فرمول قیمت‌گذاری شود</strong>
+                    <span class="hci-help">قیمت و موجودی آن محصول در بروزرسانی بعدی دوباره از هی‌مد گرفته می‌شود و تغییر شما برمی‌گردد. این حالت از قبل فعال است.</span></span>
+                </label>
+                <label class="hci-radio">
+                    <input type="radio" name="manual_policy" value="keep" <?php checked($policy === 'keep'); ?>>
+                    <span><strong>آن محصول را به حال خودش بگذار و بروزرسانی نکن</strong>
+                    <span class="hci-help">محصولی که خودتان تغییر می‌دهید کنار گذاشته می‌شود و بقیه‌ی محصولات مثل همیشه بروز می‌شوند. فهرست این محصولات در بخش «بروزرسانی» است و هر وقت خواستید می‌توانید برشان گردانید.</span>
+                    <span class="hci-note hci-note--warn hci-note--inline"><?php echo HCI_UI::icon('warning'); ?><span>محصولی که بروزرسانی نمی‌شود، موجودی هی‌مد را هم دنبال نمی‌کند و ممکن است در هی‌مد تمام شده باشد ولی در سایت شما موجود بماند.</span></span></span>
+                </label>
+            </fieldset>
+            <div style="margin-top:16px"><button type="submit" class="hci-btn hci-btn--primary"><?php echo HCI_UI::icon('save'); ?>ذخیره تنظیمات</button></div>
+        </section>
+        </form>
         <?php
     }
 
@@ -548,6 +570,9 @@ final class HCI_Admin {
         $values = $checked['values'];
         HCI_Pricing::save($values['fixed_amount'], $values['percent'], $values['default_status']);
         update_option('hci_apply_categories', !empty($post['apply_categories']) ? '1' : '0', false);
+        if (isset($post['manual_policy']) && in_array((string) $post['manual_policy'], array('overwrite', 'keep'), true)) {
+            HCI_Manual::save_policy((string) $post['manual_policy']);
+        }
         return array();
     }
 

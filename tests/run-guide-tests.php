@@ -167,7 +167,7 @@ set_transient('hci_selection_21', array('1' => array('source_product_id' => 1, '
 foreach ($cases as $label => [$get, $anchor]) {
     $h = gd_render($get);
     $expected = 'href="' . HCI_UI::tab_url('guide') . '#' . $anchor . '"';
-    test_assert(strpos($h, '<p class="hci-guide-link"><a ' . $expected . '>') !== false && strpos($h, 'این صفحه را نمی‌فهمید؟ آموزشش را ببینید') !== false && in_array($anchor, $ids, true) && strpos($html, 'id="' . $anchor . '"') !== false, "[{$label}] لینک «این صفحه را نمی‌فهمید؟…» به #{$anchor} (لنگری که در آموزش هست)");
+    test_assert(strpos($h, '<p class="hci-guide-link"><a ' . $expected . '>') !== false && strpos($h, 'برای راهنمایی، آموزش این بخش را ببینید') !== false && in_array($anchor, $ids, true) && strpos($html, 'id="' . $anchor . '"') !== false, "[{$label}] لینک «این صفحه را نمی‌فهمید؟…» به #{$anchor} (لنگری که در آموزش هست)");
     test_assert(substr_count($h, 'hci-guide-link') === 1, "[{$label}] لینک فقط یک بار و کوچک (کلاس hci-guide-link)");
 }
 test_assert(strpos($html, 'hci-guide-link') === false, 'در خودِ صفحه‌ی آموزش این لینک نیست');

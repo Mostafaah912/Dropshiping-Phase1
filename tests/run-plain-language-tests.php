@@ -93,6 +93,21 @@ const PL_FORBIDDEN = array(
     'hmp_price', 'final_price', 'README', 'HTML', 'Uncategorized', 'Action Scheduler', 'Rate Limit', 'Snapshot', 'wp_hci', 'cd /path', 'shell', 'Publish', 'Pending',
 );
 
+/** عبارت‌های نامؤدبانه که کاربر را نادان یا مقصر نشان می‌دهند (با و بدون نیم‌فاصله چک می‌شوند). */
+const PL_RUDE = array(
+    'نمی‌فهمید', 'نمی‌دانید', 'نمی‌دانی', 'نمی‌فهمی', 'نفهمیدید', 'اشتباه کردید', 'اشتباه کردی', 'اشتباه زدید', 'بلد نیستید', 'بلد نیستی',
+    'غلط وارد', 'غلط زدید', 'درست وارد کنید', 'درست وارد کن', 'بی‌سواد', 'نادان', 'خراب کردید', 'مقصر شما',
+);
+
+function pl_rude_found(string $text): array {
+    $flat = str_replace("\u{200C}", '', $text);
+    $bad = array();
+    foreach (PL_RUDE as $phrase) {
+        if (mb_strpos($flat, str_replace("\u{200C}", '', $phrase)) !== false) { $bad[] = $phrase; }
+    }
+    return $bad;
+}
+
 /** متنی که کاربر می‌بیند: متن عادی + title/placeholder/aria-label + رشته‌های فارسی داخل اسکریپت‌ها. */
 function pl_visible_text(string $html): string {
     $out = array();
@@ -119,6 +134,8 @@ function pl_check_page(string $label, string $html, bool $expect_rtl = true): vo
     foreach (PL_FORBIDDEN as $word) {
         if (stripos($text, $word) !== false) { $bad[] = $word; if (getenv('PL_DEBUG')) { preg_match('/.{0,40}' . preg_quote($word, '/') . '.{0,40}/ius', $text, $mm); fwrite(STDERR, "[$label] «$word»: " . ($mm[0] ?? '') . "\n"); } }
     }
+    $rude = pl_rude_found($text);
+    test_assert($rude === array(), "[$label] هیچ عبارت نامؤدبانه‌ای در متن نیست" . ($rude ? ' — پیدا شد: ' . implode('، ', $rude) : ''));
     test_assert($bad === array(), "[$label] هیچ کلمه‌ی ممنوعی در متن نمایش‌داده‌شده نیست" . ($bad ? ' — پیدا شد: ' . implode('، ', $bad) : ''));
     if ($expect_rtl) {
         test_assert(strpos($html, 'dir="rtl"') !== false, "[$label] صفحه راست‌به‌چپ است (dir=rtl)");
@@ -330,3 +347,15 @@ foreach (array('اسکریپت', 'کوکی', 'دیتابیس', 'کلاس', 'تا
 
 echo "\n=== جمع‌بندی ===\nPASS: {$GLOBALS['__test_passes']}\nFAIL: {$GLOBALS['__test_failures']}\n";
 exit($GLOBALS['__test_failures'] > 0 ? 1 : 0);
+
+// ============================================================================
+// مرحله ۸.۱ — لحن مؤدبانه در کل کد رابط (کد منبع، نه فقط صفحه‌های رندرشده)
+// ============================================================================
+test_section('مرحله ۸.۱ — عبارت‌های نامؤدبانه در هیچ فایل رابط کاربری نیست');
+$rude_files = array_merge(glob(dirname(__DIR__) . '/heymode-client-importer/includes/*.php') ?: array(), glob(dirname(__DIR__) . '/heymode-client-importer/assets/js/*.js') ?: array());
+foreach ($rude_files as $f) {
+    $found = pl_rude_found((string) file_get_contents($f));
+    test_assert($found === array(), basename($f) . ' بدون عبارت نامؤدبانه' . ($found ? ' — پیدا شد: ' . implode('، ', $found) : ''));
+}
+test_assert(pl_rude_found('این صفحه را نمیفهمید؟') !== array(), 'تشخیص املای بدون نیم‌فاصله کار می‌کند');
+test_assert(pl_rude_found('برای راهنمایی، آموزش این بخش را ببینید') === array(), 'جمله‌ی مؤدبانه‌ی تازه ایراد نمی‌گیرد');

@@ -55,7 +55,7 @@
             var result = byId('hci_preview_result');
             var steps = byId('hci_preview_steps');
             if (base === null || fixed === null || percent === null || base < 0 || fixed < 0 || percent < 0) {
-                result.textContent = 'عددها را درست وارد کنید';
+                result.textContent = 'به‌نظر می‌رسد یکی از عددها درست نیست؛ لطفاً دوباره بررسی کنید';
                 steps.hidden = true;
                 return;
             }

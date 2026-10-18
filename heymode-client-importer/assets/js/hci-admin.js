@@ -62,9 +62,12 @@
             var r = calcPrice(base, fixed, percent);
             result.textContent = fa(r.final) + ' تومان';
             steps.hidden = false;
-            steps.children[0].textContent = fa(r.base) + ' + ' + fa(r.fixed) + ' = ' + fa(r.subtotal) + ' تومان';
-            steps.children[1].textContent = fa(Math.round(percent * 100) / 100) + '٪ سود روی ' + fa(r.subtotal) + ' = ' + fa(r.profit) + ' تومان';
-            steps.children[2].textContent = fa(r.subtotal) + ' + ' + fa(r.profit) + ' = ' + fa(r.final) + ' تومان';
+            var sums = steps.querySelectorAll('.hci-steps__sum');
+            sums[0].textContent = fa(r.base) + ' تومان';
+            sums[1].textContent = fa(r.subtotal) + ' تومان';
+            sums[2].textContent = fa(r.final) + ' تومان';
+            byId('hci_step2_label').textContent = 'با مبلغ اضافه (+ ' + fa(r.fixed) + ')';
+            byId('hci_step3_label').textContent = 'با ' + fa(Math.round(percent * 100) / 100) + '٪ سود (+ ' + fa(r.profit) + ')';
         }
         [sample, fixedInput, percentInput].forEach(function (el) { el.addEventListener('input', update); });
         update();
@@ -100,7 +103,16 @@
         }
     }
 
+    // تب فعال هنگام باز شدن صفحه در نوار تب‌ها (موبایل) در دید باشد.
+    function initActiveTab() {
+        var active = document.querySelector('.hci-tab--active');
+        if (active && active.scrollIntoView) {
+            try { active.scrollIntoView({ block: 'nearest', inline: 'center' }); } catch (e) { /* مرورگر قدیمی */ }
+        }
+    }
+
     function init() {
+        initActiveTab();
         initPricingPreview();
         initTypedConfirm();
         initSyncButton();

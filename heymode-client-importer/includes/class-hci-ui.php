@@ -119,6 +119,7 @@ final class HCI_UI {
 
     public static function init(): void {
         add_action('admin_enqueue_scripts', array(__CLASS__, 'enqueue'));
+        add_filter('admin_body_class', array(__CLASS__, 'body_class'));
     }
 
     public static function is_plugin_hook(string $hook): bool {
@@ -130,33 +131,112 @@ final class HCI_UI {
         return false;
     }
 
+    /** رنگ پس‌زمینه‌ی صفحه فقط روی صفحه‌های خودِ پلاگین (کلاس روی body). */
+    public static function body_class($classes) {
+        $page = isset($_GET['page']) ? sanitize_key(wp_unslash($_GET['page'])) : '';
+        if ($page !== '' && in_array($page, self::PAGE_SLUGS, true)) {
+            return trim((string) $classes) . ' hci-screen';
+        }
+        return $classes;
+    }
+
     /** فایل ظاهر فقط روی صفحه‌های خودِ پلاگین بارگذاری می‌شود. */
     public static function enqueue($hook): void {
         if (!is_string($hook) || !self::is_plugin_hook($hook)) {
             return;
         }
-        wp_enqueue_style('hci-admin', HCI_URL . 'assets/hci-admin.css', array(), HCI_VERSION);
-        wp_enqueue_script('hci-admin', HCI_URL . 'assets/hci-admin.js', array(), HCI_VERSION, true);
+        wp_enqueue_style('hci-admin', HCI_URL . 'assets/css/hci-admin.css', array(), HCI_VERSION);
+        wp_enqueue_script('hci-admin', HCI_URL . 'assets/js/hci-admin.js', array(), HCI_VERSION, true);
     }
 
-    /** شروع صفحه: لفاف راست‌به‌چپ، عنوان فارسی ساده (بدون شماره‌ی نسخه). */
-    public static function page_open(string $title, string $subtitle = ''): void {
-        echo '<div class="wrap hci-wrap" dir="rtl" lang="fa"><h1 class="hci-title">' . esc_html($title) . '</h1>';
-        if ($subtitle !== '') {
-            echo '<p class="hci-subtitle">' . esc_html($subtitle) . '</p>';
+    // ------------------------------------------------------------------ آیکون
+
+    /** @var array<string,string>|null */
+    private static ?array $icons = null;
+
+    /** آیکون درون‌خطی (SVG) با aria-hidden؛ نام ناشناخته رشته‌ی خالی برمی‌گرداند. */
+    public static function icon(string $name, string $class = ''): string {
+        if (self::$icons === null) {
+            self::$icons = (array) require __DIR__ . '/hci-icons.php';
         }
+        if (!isset(self::$icons[$name])) {
+            return '';
+        }
+        return '<svg class="hci-icon' . ($class !== '' ? ' ' . esc_attr($class) : '') . '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' . self::$icons[$name] . '"/></svg>';
+    }
+
+    /** @return string[] نام همه‌ی آیکون‌های موجود */
+    public static function icon_names(): array {
+        self::icon('tune');
+        return array_keys((array) self::$icons);
+    }
+
+    // ------------------------------------------------------------------ هدر، تب‌ها، صفحه
+
+    private const TAB_DEFS = array(
+        'connection' => array('اتصال', 'link'),
+        'pricing' => array('قیمت‌گذاری', 'calculate'),
+        'sync' => array('بروزرسانی', 'sync'),
+        'reset' => array('پاک‌سازی', 'delete_sweep'),
+    );
+
+    public static function tab_url(string $key): string {
+        if ($key === 'sync') {
+            return admin_url('admin.php?page=heymode-client-importer-sync');
+        }
+        return add_query_arg('tab', $key, admin_url('admin.php?page=heymode-client-importer'));
+    }
+
+    /** چیپ وضعیت واقعی اتصال (بدون هیچ درخواستی؛ فقط وضعیت ذخیره‌شده). @return array{0:string,1:string,2:string} [متن، رنگ، آیکون] */
+    public static function connection_chip(): array {
+        switch (HCI_Connection::status()) {
+            case HCI_Connection::STATUS_CONNECTED:
+                return array('متصل', 'ok', 'check_circle');
+            case HCI_Connection::STATUS_DISABLED:
+                return array('قطع شده توسط هی‌مد', 'bad', 'block');
+            case HCI_Connection::STATUS_UNREACHABLE:
+                return array('ارتباط ممکن نیست', 'warn', 'warning');
+            default:
+                return array('متصل نیست', 'bad', 'error');
+        }
+    }
+
+    /**
+     * شروع صفحه: لفاف راست‌به‌چپ، هدر (داخل لفاف، نه fixed)، تب‌ها (لینک واقعی) و عنوان صفحه.
+     * $active یکی از connection|pricing|sync|reset یا خالی (صفحه‌های محصولات).
+     */
+    public static function page_open(string $title, string $subtitle = '', string $active = '', string $eyebrow = ''): void {
+        [$chip_text, $chip_class, $chip_icon] = self::connection_chip();
+        echo '<div class="wrap hci-app" dir="rtl" lang="fa">';
+        echo '<header class="hci-appbar"><div class="hci-header">';
+        echo '<div class="hci-brand"><span class="hci-brand__logo">' . self::icon('tune') . '</span><div><p class="hci-brand__title">تنظیمات هی‌مد</p><p class="hci-brand__sub">مدیریت یکپارچه افزونه</p></div></div>';
+        echo '<span class="hci-chip hci-chip--' . esc_attr($chip_class) . '" role="status">' . self::icon($chip_icon) . esc_html($chip_text) . '</span>';
+        echo '</div>';
+        echo '<nav class="hci-tabs" aria-label="بخش‌های هی‌مد">';
+        foreach (self::TAB_DEFS as $key => [$label, $icon]) {
+            $is_active = $key === $active;
+            echo '<a href="' . esc_url(self::tab_url($key)) . '" class="hci-tab' . ($is_active ? ' hci-tab--active' : '') . '"' . ($is_active ? ' aria-current="page"' : '') . '>' . self::icon($icon) . esc_html($label) . '</a>';
+        }
+        echo '</nav></header>';
+        echo '<div class="hci-page-head">';
+        if ($eyebrow !== '') {
+            echo '<p class="hci-eyebrow">' . self::icon('calculate') . esc_html($eyebrow) . '</p>';
+        }
+        echo '<h1 class="hci-page-title">' . esc_html($title) . '</h1>';
+        if ($subtitle !== '') {
+            echo '<p class="hci-page-lead">' . esc_html($subtitle) . '</p>';
+        }
+        echo '</div>';
     }
 
     public static function page_close(): void {
-        echo '<p class="hci-footer">نسخه ' . esc_html(self::digits(HCI_VERSION)) . '</p></div>';
+        echo '<footer class="hci-footer">افزونه هی‌مد وردپرس • نسخه ' . esc_html(self::digits(HCI_VERSION)) . '</footer></div>';
     }
+}
 
-    /** نوار زبانه‌ها. @param array<string,string> $tabs کلید ⇒ عنوان */
-    public static function tabs(array $tabs, string $active, string $base_url): void {
-        echo '<nav class="hci-tabs" aria-label="بخش‌ها">';
-        foreach ($tabs as $key => $label) {
-            echo '<a href="' . esc_url(add_query_arg('tab', $key, $base_url)) . '" class="hci-tab' . ($key === $active ? ' hci-tab--active' : '') . '"' . ($key === $active ? ' aria-current="page"' : '') . '>' . esc_html($label) . '</a>';
-        }
-        echo '</nav>';
+if (!function_exists('hci_icon')) {
+    /** آیکون درون‌خطی؛ مثلاً hci_icon('sync'). */
+    function hci_icon(string $name, string $class = ''): string {
+        return HCI_UI::icon($name, $class);
     }
 }

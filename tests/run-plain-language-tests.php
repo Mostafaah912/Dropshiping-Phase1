@@ -166,7 +166,8 @@ pl_check_page('تب اتصال', $conn);
 pl_check_page('تب قیمت‌گذاری', $pricing);
 pl_check_page('تب پاک‌سازی', $reset);
 pl_check_page('صفحه بروزرسانی', $sync);
-test_assert(strpos($pricing, '<h1 class="hci-title">هی‌مد — وارد کردن محصول</h1>') !== false, 'عنوان صفحه فارسی و ساده است');
+// مرحله ۶: عنوان هر صفحه‌ی طراحی‌شده h1 خودش را دارد و هدر مشترک «تنظیمات هی‌مد» است.
+test_assert(strpos($pricing, '<h1 class="hci-page-title">قیمت فروش چطور حساب شود؟</h1>') !== false && strpos($pricing, 'تنظیمات هی‌مد') !== false, 'عنوان صفحه فارسی و ساده است');
 test_assert(preg_match('/۲[۰-۹]? (فروردین|اردیبهشت|خرداد|تیر|مرداد|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند) ۱۴\d\d، ساعت/u', pl_visible_text($sync)) === 1 || preg_match('/(امروز|دیروز|فردا) ساعت/u', pl_visible_text($sync)) === 1, 'تاریخ‌ها شمسی (یا امروز/دیروز/فردا) نمایش داده می‌شوند');
 test_assert(preg_match('/(فروردین|اردیبهشت|خرداد|تیر|مرداد|شهریور|مهر|آبان|آذر|دی|بهمن|اسفند) ۱۴\d\d، ساعت/u', preg_replace('/\s+/u', ' ', strip_tags($sync))) === 1, 'جدول تاریخچه تاریخ شمسی کامل دارد');
 test_assert(strpos($sync, 'Bad Gateway') === false && strpos($sync, 'cURL') === false && strpos($sync, 'HTTP 502') === false, 'پیام خام خطای فنی هرگز نمایش داده نمی‌شود');
@@ -189,6 +190,92 @@ $_GET = array();
 test_assert(strpos($grid, 'hci-grid-form') !== false && strpos($review, 'data-id="21"') !== false, 'صفحه‌ی محصولات و بازبینی واقعاً رندر شدند (نه صفحه‌ی خطا)');
 pl_check_page('صفحه محصولات', $grid);
 pl_check_page('صفحه بازبینی و وارد کردن', $review);
+
+
+// ============================================================================
+// مرحله ۶ — همه‌ی حالت‌های همه‌ی صفحه‌ها + واژه‌های ممنوع تازه
+// ============================================================================
+test_section('مرحله ۶ — حالت‌های اتصال، قیمت‌گذاری، پاک‌سازی، بروزرسانی و محصولات');
+
+const PL_FORBIDDEN_FA = array('وب‌هوک', 'وبهوک', 'لحظه‌ای', 'کیف‌پول', 'کیف پول', 'کش', 'دیتابیس', 'منبع', 'حافظه موقت', 'حافظه‌ی موقت', 'API', 'فیزیکی');
+
+function pl_check_state(string $label, string $html): void {
+    $text = pl_visible_text($html);
+    $bad = array();
+    foreach (PL_FORBIDDEN as $word) { if (stripos($text, $word) !== false) { $bad[] = $word; } }
+    foreach (PL_FORBIDDEN_FA as $word) { if (preg_match('/(?<![\p{L}\p{M}])' . preg_quote($word, '/') . '(?![\p{L}\p{M}])/u', $text) === 1) { $bad[] = $word; } }
+    $plain = preg_replace('#<(script|style)\b[^>]*>.*?</\1>#si', ' ', $html) ?? $html;
+    $plain = html_entity_decode(strip_tags($plain), ENT_QUOTES, 'UTF-8');
+    $latinDigits = preg_match('/[0-9]/', $plain) === 1;
+    test_assert($bad === array() && !$latinDigits && strpos($html, 'dir="rtl"') !== false, "[{$label}] بدون واژه‌ی ممنوع، با ارقام فارسی و راست‌به‌چپ" . ($bad ? ' — پیدا شد: ' . implode('، ', $bad) : '') . ($latinDigits ? ' — رقم لاتین' : ''));
+}
+
+function pl_conn_state(string $status): void {
+    $GLOBALS['__test_options']['hci_conn_state'] = array('status' => $status, 'checked_at' => time());
+    $GLOBALS['__test_options']['hci_conn_last_attempt'] = time();
+    $GLOBALS['__test_options']['hci_conn_key'] = 'K';
+    $GLOBALS['__test_options']['hci_conn_source_url'] = 'https://wholesale.heymode.ir/?rest_route=/hmw/v1';
+}
+foreach (array('connected', 'disabled', 'unreachable', 'not_activated') as $st) {
+    pl_conn_state($st);
+    $_GET = array('page' => 'heymode-client-importer', 'tab' => 'connection');
+    pl_check_state("اتصال: {$st}", pl_render(fn () => HCI_Admin::render_page()));
+}
+pl_conn_state('connected');
+foreach (array('connection' => 'connection_checked', 'pricing' => 'pricing_saved', 'reset' => 'delete_confirm_mismatch') as $tab => $n) {
+    $_GET = array('page' => 'heymode-client-importer', 'tab' => $tab, 'hci_notice' => $n);
+    pl_check_state("{$tab}: اعلان {$n}", pl_render(fn () => HCI_Admin::render_page()));
+}
+set_transient('hci_pricing_form_4', array('errors' => array('مبلغ اضافه نمی‌تواند منفی باشد.'), 'raw' => array('fixed_amount' => '-5', 'percent' => '10', 'default_status' => 'draft')), 300);
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'pricing', 'hci_notice' => 'pricing_invalid');
+pl_check_state('قیمت‌گذاری: خطای اعتبارسنجی', pl_render(fn () => HCI_Admin::render_page()));
+set_transient('hci_reset_result_4', array('rows_cleared' => 12, 'queue_cleared' => 2), 60);
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'reset', 'hci_notice' => 'data_reset');
+pl_check_state('پاک‌سازی: نتیجه‌ی شروع دوباره', pl_render(fn () => HCI_Admin::render_page()));
+set_transient('hci_reset_result_4', array('deleted_products' => 6, 'deleted_images' => 14), 60);
+$_GET['hci_notice'] = 'imported_deleted';
+$deletedHtml = pl_render(fn () => HCI_Admin::render_page());
+pl_check_state('پاک‌سازی: نتیجه‌ی حذف', $deletedHtml);
+test_assert(strpos($deletedHtml, '۶ محصول و ۱۴ عکس پاک شد.') !== false, 'پیام نتیجه‌ی حذف با عددهای واقعی');
+
+// بروزرسانی: همه‌ی حالت‌ها
+$now = time();
+$okSummary = array('success' => true, 'checked' => 40, 'price_updated' => 3, 'stock_updated' => 2, 'deactivated' => 1, 'errors' => 0);
+$stateSets = array(
+    'سبز' => array($okSummary, true), 'نارنجی (مشکل)' => array(array('success' => false, 'code' => 'fetch_failed', 'checked' => 0, 'errors' => 1), true),
+    'نارنجی (ناقص)' => array(array('success' => true, 'checked' => 9, 'errors' => 3, 'price_updated' => 0, 'stock_updated' => 0, 'deactivated' => 0), true),
+    'خاکستری' => array(null, false),
+);
+foreach ($stateSets as $label => [$summary, $hasCursor]) {
+    $GLOBALS['__test_options'] = array_intersect_key($GLOBALS['__test_options'], array_flip(array('hci_conn_state', 'hci_conn_last_attempt', 'hci_conn_key', 'hci_conn_source_url', 'hci_price_fixed_amount', 'hci_price_percent', 'hci_default_post_status')));
+    if ($summary !== null) { update_option('hci_last_sync_summary', $summary, false); }
+    if ($hasCursor) { update_option('hci_sync_cursor_gmt', gmdate('Y-m-d H:i:s', $now - 3600), false); }
+    $_GET = array();
+    pl_check_state("بروزرسانی: {$label}", pl_render(fn () => HCI_Sync::render_page()));
+}
+set_transient('hci_sync_running', time(), 900);
+pl_check_state('بروزرسانی: در حال اجرا', pl_render(fn () => HCI_Sync::render_page()));
+delete_transient('hci_sync_running');
+foreach (array('synced', 'reconciled', 'reconcile_failed') as $n) {
+    $_GET = array('hci_notice' => $n);
+    pl_check_state("بروزرسانی: اعلان {$n}", pl_render(fn () => HCI_Sync::render_page()));
+}
+$GLOBALS['__test_options']['hci_conn_state'] = array('status' => 'disabled', 'checked_at' => time());
+$_GET = array();
+pl_check_state('بروزرسانی: اتصال قطع‌شده توسط هی‌مد', pl_render(fn () => HCI_Sync::render_page()));
+pl_conn_state('connected');
+
+// محصولات: اتصال برقرار، نبود اتصال، خطای دریافت
+$_GET = array('page' => 'heymode-client-importer-products', 'hci_notice' => 'cache_refreshed');
+set_transient('hci_refresh_result_4', array('success' => false, 'message' => 'پاسخ سرور هی‌مد: HTTP 502 raw'), 60);
+$failGrid = pl_render(fn () => HCI_Products::render_grid_page());
+pl_check_state('محصولات: دریافت دوباره ناموفق', $failGrid);
+test_assert(strpos($failGrid, 'HTTP 502') === false, 'پیام خام خطا در صفحه‌ی محصولات نمایش داده نمی‌شود');
+$GLOBALS['__test_options']['hci_conn_key'] = '';
+unset($GLOBALS['__test_options']['hci_conn_source_url']);
+delete_transient('hci_products_cache');
+$_GET = array('page' => 'heymode-client-importer-products');
+pl_check_state('محصولات: بدون اتصال', pl_render(fn () => HCI_Products::render_grid_page()));
 
 echo "\n=== جمع‌بندی ===\nPASS: {$GLOBALS['__test_passes']}\nFAIL: {$GLOBALS['__test_failures']}\n";
 exit($GLOBALS['__test_failures'] > 0 ? 1 : 0);

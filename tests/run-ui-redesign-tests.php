@@ -81,7 +81,7 @@ test_assert(HCI_UI::parse_number('۵٬۰۰۰') === 5000.0 && HCI_UI::parse_numbe
 test_assert(HCI_UI::parse_number('abc') === null && HCI_UI::parse_number('') === null && HCI_UI::parse_number('12abc') === null && HCI_UI::parse_number('1e5') === null, 'ورودی نامعتبر null می‌دهد');
 
 // ============================================================================
-test_section('قیمت پیش‌نمایش: نتیجه‌ی جاوااسکریپت صفحه با PHP یکی است (assets/hci-admin.js ≡ HCI_Pricing)');
+test_section('قیمت پیش‌نمایش: نتیجه‌ی جاوااسکریپت صفحه با PHP یکی است (assets/js/hci-admin.js ≡ HCI_Pricing)');
 
 $node = trim((string) shell_exec('command -v node'));
 if ($node === '') {
@@ -94,7 +94,7 @@ if ($node === '') {
         $inputs[] = array(mt_rand(0, 9999999) / (mt_rand(0, 1) ? 1 : 100), mt_rand(0, 100000) / (mt_rand(0, 1) ? 1 : 10), mt_rand(0, 20000) / 100);
     }
     $json = (string) json_encode($inputs);
-    $script = 'global.window = undefined; require(' . json_encode(HCI_REPO_ROOT . '/assets/hci-admin.js') . ');'
+    $script = 'global.window = undefined; require(' . json_encode(HCI_REPO_ROOT . '/assets/js/hci-admin.js') . ');'
         . 'const rows = ' . $json . '; console.log(JSON.stringify(rows.map(r => globalThis.hciCalcPrice(r[0], r[1], r[2]))));';
     $out = json_decode((string) shell_exec(escapeshellarg($node) . ' -e ' . escapeshellarg($script)), true);
     test_assert(is_array($out) && count($out) === count($inputs), 'جاوااسکریپت واقعی صفحه برای ' . count($inputs) . ' ورودی اجرا شد');
@@ -143,13 +143,13 @@ HCI_Pricing::save(5000.0, 10.0, 'draft');
 $_GET = array('page' => 'heymode-client-importer', 'tab' => 'pricing');
 $html = ui_render(fn () => HCI_Admin::render_page());
 $text = html_entity_decode(strip_tags($html));
-foreach (array('قیمت فروش محصولات در سایت شما چطور حساب شود؟', 'مبلغ اضافه (تومان)', 'درصد سود', 'وضعیت محصول بعد از وارد شدن', 'ببینید قیمت چطور می‌شود', 'اگر قیمت محصول در هی‌مد این‌قدر باشد', 'قیمت فروش در سایت شما', 'دسته‌بندی‌های هی‌مد در فروشگاه من ساخته شود', 'دسته‌بندی نشده') as $needle) {
+foreach (array('قیمت فروش چطور حساب شود؟', 'مبلغ اضافه (تومان)', 'درصد سود', 'وضعیت محصول بعد از وارد شدن', 'ببینید قیمت چطور می‌شود', 'اگر قیمت محصول در هی‌مد این‌قدر باشد', 'قیمت فروش در سایت شما', 'دسته‌بندی‌های هی‌مد در فروشگاه من ساخته شود', 'دسته‌بندی نشده') as $needle) {
     test_assert(strpos($text, $needle) !== false, "متن صفحه: «{$needle}»");
 }
 test_assert(strpos($text, 'قیمت فروش = (قیمت هی‌مد + مبلغ اضافه) و بعد درصد سود روی آن') !== false, 'فرمول به زبان ساده و جمله‌وار');
 test_assert(strpos($html, 'پیش‌نویس (نمایش داده نمی‌شود تا خودتان منتشر کنید)') !== false && strpos($html, 'منتشر شده (فوراً در فروشگاه دیده می‌شود)') !== false, 'گزینه‌های وضعیت فارسی‌اند');
 test_assert(strpos($html, 'value="draft"') !== false && strpos($html, 'value="publish"') !== false, 'مقدارهای فنی همان قبلی است');
-test_assert(strpos($text, '۱۰۰٬۰۰۰ + ۵٬۰۰۰ = ۱۰۵٬۰۰۰') !== false && strpos($text, '۱۰٪ سود روی ۱۰۵٬۰۰۰ = ۱۰٬۵۰۰') !== false && strpos($text, '۱۱۵٬۵۰۰ تومان') !== false, 'مراحل محاسبه‌ی اولیه (از سمت سرور): ۱۰۰٬۰۰۰ + ۵٬۰۰۰ = ۱۰۵٬۰۰۰ ؛ ۱۰٪ = ۱۰٬۵۰۰ ؛ ۱۱۵٬۵۰۰');
+test_assert(strpos($text, 'قیمت هی‌مد') !== false && strpos($text, '۱۰۰٬۰۰۰ تومان') !== false && strpos($text, 'با مبلغ اضافه (+ ۵٬۰۰۰)') !== false && strpos($text, '۱۰۵٬۰۰۰ تومان') !== false && strpos($text, 'با ۱۰٪ سود (+ ۱۰٬۵۰۰)') !== false && strpos($text, '۱۱۵٬۵۰۰ تومان') !== false, 'مراحل محاسبه‌ی اولیه (از سمت سرور): ۱۰۰٬۰۰۰ ← ۱۰۵٬۰۰۰ (+۵٬۰۰۰) ← ۱۱۵٬۵۰۰ (+۱۰٬۵۰۰)');
 test_assert(strpos($text, '×') === false && strpos($html, '<code>') === false, 'هیچ نماد برنامه‌نویسی (×، code) نمانده');
 // پیام‌ها
 $_GET['hci_notice'] = 'pricing_saved';
@@ -197,7 +197,7 @@ test_assert(preg_match_all('#<form\b#', $html) === 2, 'دو فرم کاملاً 
 preg_match_all('#<form\b.*?</form>#s', $html, $forms);
 test_assert(strpos($forms[0][0], 'hci_reset_data') !== false && strpos($forms[0][0], 'delete') === false && strpos($forms[0][0], 'checkbox') === false, 'فرم اول (شروع دوباره) هیچ گزینه‌ی حذف یا چک‌باکس ندارد');
 test_assert(strpos($forms[0][1], 'hci_delete_imported') !== false && strpos($forms[0][1], 'id="hci-delete-submit"') !== false && preg_match('/id="hci-delete-submit"[^>]*\sdisabled/', $forms[0][1]) === 1, 'فرم دوم تا تایپ کلمه، دکمه‌ی غیرفعال دارد');
-test_assert(strpos($html, 'hci-panel--danger') !== false && strpos($html, 'hci-btn-danger') !== false, 'کارت دوم ناحیه‌ی خطر (قرمز) است');
+test_assert(strpos($html, 'hci-panel--danger') !== false && strpos($html, 'hci-btn--danger') !== false, 'کارت دوم ناحیه‌ی خطر (قرمز) است');
 foreach (array('شروع دوباره (بی‌خطر)', 'حذف محصولاتی که از هی‌مد وارد شده‌اند', 'همه‌ی محصولات فعلی فروشگاه شما', 'تنظیمات اتصال و قیمت‌گذاری', 'برای همیشه پاک می‌شوند و برگشت ندارد', 'محصولات دیگر فروشگاه شما دست نمی‌خورد') as $needle) {
     test_assert(strpos($text, $needle) !== false, "متن: «{$needle}»");
 }
@@ -316,22 +316,23 @@ test_assert($GLOBALS['__test_enqueued'] === array(), 'روی صفحه‌های �
 foreach (array('toplevel_page_heymode-client-importer', 'هی‌مد_page_heymode-client-importer-products', 'toplevel_page_heymode-client-importer-sync', 'x_page_heymode-client-importer-review') as $hook) {
     $GLOBALS['__test_enqueued'] = array();
     HCI_UI::enqueue($hook);
-    test_assert(count($GLOBALS['__test_enqueued']) === 2 && $GLOBALS['__test_enqueued'][0][1] === 'hci-admin' && str_ends_with($GLOBALS['__test_enqueued'][0][2], 'assets/hci-admin.css'), "روی صفحه‌ی «{$hook}» یک CSS و یک JS مشترک بارگذاری می‌شود");
+    test_assert(count($GLOBALS['__test_enqueued']) === 2 && $GLOBALS['__test_enqueued'][0][1] === 'hci-admin' && str_ends_with($GLOBALS['__test_enqueued'][0][2], 'assets/css/hci-admin.css'), "روی صفحه‌ی «{$hook}» یک CSS و یک JS مشترک بارگذاری می‌شود");
 }
-$css = (string) file_get_contents(HCI_REPO_ROOT . '/assets/hci-admin.css');
-$js = (string) file_get_contents(HCI_REPO_ROOT . '/assets/hci-admin.js');
-test_assert(!preg_match('#https?://|@import|url\(|@font-face|\.(woff2?|ttf|otf|eot)\b#i', $css . $js), 'هیچ فونت، آدرس یا فایل خارجی در CSS/JS نیست');
-test_assert(strpos($css, 'font-family') === false, 'فونت خودِ وردپرس به ارث می‌رسد (font-family تعریف نشده)');
+$css = (string) file_get_contents(HCI_REPO_ROOT . '/assets/css/hci-admin.css');
+$js = (string) file_get_contents(HCI_REPO_ROOT . '/assets/js/hci-admin.js');
+preg_match_all('#url\(([^)]*)\)#', $css, $urls);
+test_assert(!preg_match('#https?://|@import#i', $css . $js) && $urls[1] === array('"../fonts/Vazirmatn-Variable.woff2"') && !preg_match('#\.(ttf|otf|eot)\b#i', $css), 'هیچ آدرس خارجی نیست؛ تنها url() فایل فونت داخل پلاگین است');
+test_assert(strpos($css, '"Vazirmatn", Tahoma') !== false && strpos($css, 'font-display: swap') !== false, 'فونت Vazirmatn داخلی با جایگزین Tahoma و font-display: swap');
 preg_match_all('/\.([A-Za-z_][\w-]*)/', preg_replace('#/\*.*?\*/#s', '', $css) ?? '', $m);
-$foreign = array_values(array_unique(array_filter($m[1], static fn (string $c): bool => strpos($c, 'hci-') !== 0 && !in_array($c, array('wrap', 'button'), true) && !preg_match('/^\d/', $c))));
-test_assert($foreign === array(), 'همه‌ی کلاس‌های CSS با پیشوند hci- شروع می‌شوند (به‌جز کلاس‌های خودِ وردپرس wrap و button)' . ($foreign ? ': ' . implode(',', $foreign) : ''));
+$foreign = array_values(array_unique(array_filter($m[1], static fn (string $c): bool => strpos($c, 'hci-') !== 0 && !in_array($c, array('wrap', 'button', 'button-primary', 'button-small', 'button-link', 'notice', 'widefat', 'striped'), true) && !preg_match('/^\d|^woff/', $c))));
+test_assert($foreign === array(), 'همه‌ی کلاس‌های CSS با پیشوند hci- شروع می‌شوند (به‌جز کلاس‌های وردپرس که فقط داخل .hci-app بازتعریف می‌شوند)' . ($foreign ? ': ' . implode(',', $foreign) : ''));
 test_assert(strpos($css, '@media (max-width: 782px)') !== false && strpos($css, ':focus-visible') !== false && strpos($css, 'prefers-reduced-motion') !== false, 'واکنش‌گرا تا موبایل، فوکوس کیبورد دیدنی، احترام به کاهش حرکت');
 preg_match_all('/([^{}]+)\{([^{}]*)\}/', preg_replace('#/\*.*?\*/#s', '', $css) ?? '', $rules, PREG_SET_ORDER);
 $redButtons = array();
 foreach ($rules as $rule) {
-    if (preg_match('/\.button/', $rule[1]) && preg_match('/background:\s*var\(--hci-red/', $rule[2])) { $redButtons[] = trim($rule[1]); }
+    if (preg_match('/\.hci-btn|\.button/', $rule[1]) && preg_match('/background:\s*var\(--hci-danger\)/', $rule[2])) { $redButtons[] = trim($rule[1]); }
 }
-test_assert(count($redButtons) >= 1 && count(array_filter($redButtons, static fn ($s) => strpos($s, 'hci-btn-danger') === false)) === 0, 'فقط دکمه‌ی خطرناک (hci-btn-danger) پس‌زمینه‌ی قرمز دارد');
+test_assert(count($redButtons) >= 1 && count(array_filter($redButtons, static fn ($s) => strpos($s, 'hci-btn--danger') === false)) === 0, 'فقط دکمه‌ی خطرناک (hci-btn-danger) پس‌زمینه‌ی قرمز دارد');
 $contrast = static function (string $fg, string $bg): float {
     $lum = static function (string $hex): float {
         $hex = ltrim($hex, '#');

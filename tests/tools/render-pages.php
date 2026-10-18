@@ -3,16 +3,17 @@ declare(strict_types=1);
 // تولید HTMLِ همه‌ی صفحه‌ها با داده‌ی نمونه، برای گرفتن اسکرین‌شات (ابزار توسعه؛ خارج از مجموعه‌ی تست).
 require_once '/Users/mostafahosseini/Desktop/Dropshiping-Phase1-main/tests/bootstrap.php';
 $out = $argv[1];
-define('SHOT_CSS', '/private/tmp/claude-501/s5/shots/css/');
+define('SHOT_CSS', getenv('HCI_SHOT_WPCSS') ?: '/private/tmp/claude-501/s5/shots/css/'); // common-rtl/forms-rtl/buttons.min.css از وردپرس (فقط برای رندر محلی)
 
 function shot_wrap(string $body, string $title): string {
-    $plugin_css = file_get_contents(HCI_REPO_ROOT . '/assets/hci-admin.css');
-    $js = file_get_contents(HCI_REPO_ROOT . '/assets/hci-admin.js');
+    // CSS با مسیر فایل لینک می‌شود تا آدرس نسبی فونت (../fonts/…) درست کار کند.
+    $js = file_get_contents(HCI_REPO_ROOT . '/assets/js/hci-admin.js');
+    $css_href = 'file://' . HCI_REPO_ROOT . '/assets/css/hci-admin.css';
     return '<!doctype html><html dir="rtl" lang="fa"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $title . '</title>'
         . '<style>' . file_get_contents(SHOT_CSS . 'common-rtl.min.css') . file_get_contents(SHOT_CSS . 'forms-rtl.min.css') . file_get_contents(SHOT_CSS . 'buttons.min.css') . '</style>'
-        . '<style>' . $plugin_css . '</style>'
-        . '<style>#wpcontent{margin-right:0!important;padding-right:0!important;padding-left:0!important}@media (min-width:783px){#wpcontent{margin-right:160px!important}}body{font-family:-apple-system,"Segoe UI",Tahoma,sans-serif}</style>'
-        . '</head><body class="wp-admin rtl"><div id="wpwrap"><div id="wpcontent"><div id="wpbody-content">' . $body . '</div></div></div><script>' . $js . '</script></body></html>';
+        . '<link rel="stylesheet" href="' . $css_href . '">'
+        . '<style>#wpcontent{margin-right:0!important}@media (min-width:783px){#wpcontent{margin-right:160px!important}}</style>'
+        . '</head><body class="wp-admin rtl hci-screen"><div id="wpwrap"><div id="wpcontent"><div id="wpbody-content">' . $body . '</div></div></div><script>' . $js . '</script></body></html>';
 }
 function shot_render(callable $fn): string { ob_start(); $fn(); return (string) ob_get_clean(); }
 function shot_reset(): Fake_WPDB {
@@ -23,13 +24,22 @@ function shot_reset(): Fake_WPDB {
     update_option('hci_conn_source_url', 'https://wholesale.heymode.ir/?rest_route=/hmw/v1', false);
     update_option('hci_conn_key', 'K', false);
     update_option('hci_conn_state', array('status' => 'connected', 'checked_at' => time()), false);
+    update_option('hci_conn_last_attempt', time(), false);
     return $w;
 }
 function shot_save(string $name, string $html): void { global $out; file_put_contents("$out/$name.html", shot_wrap($html, $name)); }
 
 $w = shot_reset();
+foreach (array('connected' => 'connection', 'disabled' => 'connection-disabled', 'unreachable' => 'connection-unreachable', 'not_activated' => 'connection-off') as $st => $name) {
+    update_option('hci_conn_state', array('status' => $st, 'checked_at' => time()), false);
+    update_option('hci_conn_last_attempt', time(), false);
+    $_GET = array('page' => 'heymode-client-importer', 'tab' => 'connection');
+    shot_save($name, shot_render(fn () => HCI_Admin::render_page()));
+}
+update_option('hci_conn_state', array('status' => 'connected', 'checked_at' => time()), false);
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'pricing', 'hci_notice' => 'pricing_saved');
+shot_save('pricing-saved', shot_render(fn () => HCI_Admin::render_page()));
 $_GET = array('page' => 'heymode-client-importer', 'tab' => 'connection');
-shot_save('connection', shot_render(fn () => HCI_Admin::render_page()));
 $_GET['tab'] = 'pricing';
 shot_save('pricing', shot_render(fn () => HCI_Admin::render_page()));
 $_GET['hci_notice'] = 'pricing_invalid';

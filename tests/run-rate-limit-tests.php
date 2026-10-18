@@ -87,7 +87,7 @@ test_assert(
     str_contains($result2['message'], '۲') || str_contains($result2['message'], '2'),
     'پیام خطا تعداد واقعی دریافت‌شده را ذکر می‌کند (نه فقط «خطا»ی مبهم)'
 );
-test_assert(str_contains($result2['message'], 'Rate Limit') || str_contains($result2['message'], 'نرخ'), 'پیام خطا صریحاً به محدودیت نرخ اشاره می‌کند');
+test_assert(str_contains($result2['message'], 'محدود'), 'پیام خطا صریحاً به محدودشدن درخواست‌ها اشاره می‌کند (مرحله ۶: بدون «Rate Limit» انگلیسی)');
 
 $partialState = get_transient('hci_products_partial_state');
 test_evidence('حالت جزئی ذخیره‌شده در Transient', $partialState);

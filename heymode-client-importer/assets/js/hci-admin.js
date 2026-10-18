@@ -161,6 +161,67 @@
         });
     }
 
+
+    // اعلان‌های سایت: حافظه‌ی باز/بسته، نشان «جدید»، شمارنده و انتقال اعلان‌های دیررسیده.
+    function initNotices() {
+        var wrap = document.querySelector('.hci-app');
+        if (!wrap) { return; }
+        function store(k, v) { try { if (v === undefined) { return window.localStorage.getItem(k); } window.localStorage.setItem(k, v); } catch (e) { return null; } return null; }
+        function bar() { return wrap.querySelector('[data-hci-notices]'); }
+        function items(sec) {
+            return Array.prototype.filter.call(sec.querySelector('[data-hci-notices-list]').children, function (el) {
+                return el.matches('.notice, .updated, .error, .update-nag');
+            });
+        }
+        function recount(sec) {
+            var n = items(sec).length;
+            var label = sec.querySelector('[data-hci-notices-label]');
+            if (!n && !sec.querySelector('[data-hci-notices-list]').textContent.trim()) { sec.hidden = true; return; }
+            if (label && n) { label.textContent = 'اعلان‌های سایت (' + String(n).replace(/\d/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'.charAt(d); }) + ')'; }
+        }
+        function setup(sec) {
+            if (sec.getAttribute('data-ready')) { return; }
+            sec.setAttribute('data-ready', '1');
+            var box = sec.querySelector('details');
+            var sig = sec.getAttribute('data-sig') || '';
+            var badge = sec.querySelector('[data-hci-notices-new]');
+            if (store('hci_notices_open') === '1') { box.open = true; store('hci_notices_seen', sig); }
+            else if (badge && store('hci_notices_seen') !== sig) { badge.hidden = false; }
+            box.addEventListener('toggle', function () {
+                store('hci_notices_open', box.open ? '1' : '0');
+                if (box.open) { store('hci_notices_seen', sig); if (badge) { badge.hidden = true; } }
+            });
+            new MutationObserver(function () { recount(sec); }).observe(sec.querySelector('[data-hci-notices-list]'), { childList: true, subtree: true });
+        }
+        var sec = bar();
+        if (sec) { setup(sec); }
+        function adopt(node) {
+            if (node.nodeType !== 1 || !node.matches('.notice, .updated, .error, .update-nag') || node.classList.contains('hci-notice') || node.closest('[data-hci-notices]')) { return; }
+            var s = bar();
+            if (!s) {
+                s = document.createElement('section');
+                s.className = 'hci-notices'; s.setAttribute('data-hci-notices', ''); s.setAttribute('aria-label', 'اعلان‌های سایت');
+                s.innerHTML = '<details class="hci-notices__box"><summary class="hci-notices__bar"><span class="hci-notices__label" data-hci-notices-label>اعلان‌های سایت</span><span class="hci-notices__flag hci-notices__flag--new" data-hci-notices-new hidden>جدید</span></summary><div class="hci-notices__list" data-hci-notices-list></div></details>';
+                wrap.insertBefore(s, wrap.firstChild);
+                setup(s);
+            }
+            node.classList.add('inline');
+            s.querySelector('[data-hci-notices-list]').appendChild(node);
+            s.hidden = false;
+            var b = s.querySelector('[data-hci-notices-new]');
+            if (b && !s.querySelector('details').open) { b.hidden = false; }
+            recount(s);
+        }
+        var host = document.getElementById('wpbody-content') || wrap.parentNode;
+        Array.prototype.slice.call(host.children).forEach(adopt);
+        new MutationObserver(function (list) {
+            list.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, adopt); });
+        }).observe(host, { childList: true });
+        new MutationObserver(function (list) {
+            list.forEach(function (m) { Array.prototype.forEach.call(m.addedNodes, adopt); });
+        }).observe(wrap, { childList: true });
+    }
+
     // آموزش: درسی که با لنگر انتخاب شده باز شود؛ هنگام چاپ همه‌ی درس‌ها باز شوند.
     function initGuide() {
         var lessons = document.querySelectorAll('details.hci-lesson');
@@ -185,6 +246,7 @@
 
     function init() {
         initGuide();
+        initNotices();
         initFilterSheet();
         initManualForm();
         initActiveTab();

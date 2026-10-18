@@ -34,6 +34,7 @@ require_once HCI_DIR . 'includes/class-hci-products.php';
 require_once HCI_DIR . 'includes/class-hci-import.php';
 require_once HCI_DIR . 'includes/class-hci-sync.php';
 require_once HCI_DIR . 'includes/class-hci-guide.php';
+require_once HCI_DIR . 'includes/class-hci-notices.php';
 require_once HCI_DIR . 'includes/class-hci-cli.php';
 
 register_activation_hook(HCI_FILE, array('HCI_Admin', 'activate'));
@@ -48,6 +49,7 @@ add_action('plugins_loaded', static function (): void {
     HCI_DB::ensure_schema();
     HCI_UI::init();
     HCI_Guide::init();
+    HCI_Notices::init();
     HCI_Admin::init();
     HCI_Connection::init();
     HCI_Products::init();

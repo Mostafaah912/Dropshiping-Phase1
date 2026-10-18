@@ -325,7 +325,7 @@ preg_match_all('#url\(([^)]*)\)#', $css, $urls);
 test_assert(!preg_match('#https?://|@import#i', $css . $js) && $urls[1] === array('"../fonts/Vazirmatn-Variable.woff2"') && !preg_match('#\.(ttf|otf|eot)\b#i', $css), 'هیچ آدرس خارجی نیست؛ تنها url() فایل فونت داخل پلاگین است');
 test_assert(strpos($css, '"Vazirmatn", Tahoma') !== false && strpos($css, 'font-display: swap') !== false, 'فونت Vazirmatn داخلی با جایگزین Tahoma و font-display: swap');
 preg_match_all('/\.([A-Za-z_][\w-]*)/', preg_replace('#/\*.*?\*/#s', '', $css) ?? '', $m);
-$foreign = array_values(array_unique(array_filter($m[1], static fn (string $c): bool => strpos($c, 'hci-') !== 0 && !in_array($c, array('wrap', 'button', 'button-primary', 'button-small', 'button-link', 'notice', 'widefat', 'striped'), true) && !preg_match('/^\d|^woff/', $c))));
+$foreign = array_values(array_unique(array_filter($m[1], static fn (string $c): bool => strpos($c, 'hci-') !== 0 && !in_array($c, array('wrap', 'button', 'button-primary', 'button-small', 'button-link', 'notice', 'updated', 'error', 'widefat', 'striped'), true) && !preg_match('/^\d|^woff/', $c))));
 test_assert($foreign === array(), 'همه‌ی کلاس‌های CSS با پیشوند hci- شروع می‌شوند (به‌جز کلاس‌های وردپرس که فقط داخل .hci-app بازتعریف می‌شوند)' . ($foreign ? ': ' . implode(',', $foreign) : ''));
 test_assert(strpos($css, '@media (max-width: 782px)') !== false && strpos($css, ':focus-visible') !== false && strpos($css, 'prefers-reduced-motion') !== false, 'واکنش‌گرا تا موبایل، فوکوس کیبورد دیدنی، احترام به کاهش حرکت');
 preg_match_all('/([^{}]+)\{([^{}]*)\}/', preg_replace('#/\*.*?\*/#s', '', $css) ?? '', $rules, PREG_SET_ORDER);

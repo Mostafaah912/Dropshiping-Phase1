@@ -43,7 +43,7 @@ final class HCI_Admin {
         if (!current_user_can('activate_plugins')) {
             return;
         }
-        echo '<div class="notice notice-error"><p>' .
+        echo '<div class="notice notice-error hci-notice"><p>' .
             esc_html__('پلاگین «HeyMode Client Importer» غیرفعال است چون WooCommerce فعال نیست یا نسخه PHP کمتر از 8.1 است.', 'heymode-client-importer') .
             '</p></div>';
     }

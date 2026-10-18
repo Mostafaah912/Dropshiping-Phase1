@@ -154,3 +154,21 @@ foreach (HCI_Guide::lessons() as $i => $l) {
 }
 echo "ok2\n";
 
+
+// مرحله ۸.۱ — نوار «اعلان‌های سایت» (اعلان نمونه؛ با قالب واقعی امتحان نشده)
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'connection');
+$sample = '<div class="notice notice-error is-dismissible"><p><strong>لایسنس قالب فعال نیست.</strong> برای دریافت به‌روزرسانی‌ها لایسنس را وارد کنید. این یک متن طولانی نمونه است تا شکستن خط در موبایل دیده شود.</p><button type="button" class="notice-dismiss"><span class="screen-reader-text">بستن</span></button></div>'
+    . '<div class="notice notice-warning"><p>یک افزونه‌ی دیگر نیاز به به‌روزرسانی دارد.</p></div>'
+    . '<div class="updated notice"><p>تنظیمات قالب ذخیره شد.</p></div>'
+    . '<div class="notice notice-success hci-notice"><p>پیام خودِ هی‌مد: ذخیره شد.</p></div>';
+$render = static function (string $notices): string {
+    $r = new ReflectionClass('HCI_Notices');
+    foreach (array('html' => '', 'rendered' => false, 'capturing' => false) as $k => $v) { $p = $r->getProperty($k); $p->setAccessible(true); $p->setValue(null, $v); }
+    ob_start(); HCI_Notices::start(); echo $notices; HCI_Notices::stop(); ob_end_clean();
+    return shot_render(fn () => HCI_Admin::render_page());
+};
+shot_save('notices-none', $render(''));
+$closed = $render($sample);
+shot_save('notices-closed', $closed);
+shot_save('notices-open', str_replace('<details class="hci-notices__box">', '<details class="hci-notices__box" open>', $closed));
+echo "ok3\n";

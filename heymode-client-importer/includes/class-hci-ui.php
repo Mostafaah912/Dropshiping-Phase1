@@ -278,6 +278,7 @@ final class HCI_UI {
     public static function page_open(string $title, string $subtitle = '', string $active = '', string $eyebrow = '', string $guide_screen = ''): void {
         [$chip_text, $chip_class, $chip_icon] = self::connection_chip();
         echo '<div class="wrap hci-app" dir="rtl" lang="fa">';
+        echo HCI_Notices::render_bar();
         echo '<header class="hci-appbar"><div class="hci-header">';
         echo '<div class="hci-brand"><span class="hci-brand__logo">' . self::icon('tune') . '</span><div><p class="hci-brand__title">تنظیمات هی‌مد</p><p class="hci-brand__sub">مدیریت یکپارچه افزونه</p></div></div>';
         echo '<span class="hci-chip hci-chip--' . esc_attr($chip_class) . '" role="status">' . self::icon($chip_icon) . esc_html($chip_text) . '</span>';

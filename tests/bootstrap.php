@@ -1181,6 +1181,7 @@ require_once HCI_REPO_ROOT . '/includes/class-hci-import.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-sync.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-admin.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-guide.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-notices.php';
 
 // ---------------------------------------------------------------------------
 // Assertion helpers ساده

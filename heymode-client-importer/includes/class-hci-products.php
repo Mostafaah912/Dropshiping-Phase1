@@ -269,7 +269,7 @@ final class HCI_Products {
         $id = (int) ($item['source_product_id'] ?? 0);
         $image = $item['image_url'] ?? '';
         $name = (string) ($item['name'] ?? '');
-        $price = isset($item['price']) && $item['price'] !== null && $item['price'] !== '' ? HCI_UI::number((float) $item['price']) . ' تومان' : '-';
+        $price = HCI_Pricing::normalize_raw_price($item['price'] ?? null) !== null ? HCI_UI::number((float) $item['price']) . ' تومان' : '-';
         $is_variable = ($item['product_type'] ?? '') === 'variable';
         ?>
         <div class="hci-card" data-id="<?php echo esc_attr((string) $id); ?>">
@@ -397,7 +397,7 @@ final class HCI_Products {
                 $variations[] = array(
                     'variation_id' => (int) ($variation['variation_id'] ?? 0),
                     'attributes' => (array) ($variation['attributes'] ?? array()),
-                    'price' => $variation['price'] ?? null,
+                    'price' => HCI_Pricing::normalize_raw_price($variation['price'] ?? null),
                     'stock_quantity' => $variation['stock_quantity'] ?? null,
                     'stock_status' => (string) ($variation['stock_status'] ?? ''),
                     'sku' => $variation['sku'] ?? null,
@@ -410,7 +410,7 @@ final class HCI_Products {
             'name' => (string) ($item['name'] ?? ''),
             'short_description' => (string) ($item['short_description'] ?? ''),
             'sku' => $item['sku'] ?? null,
-            'price' => $item['price'],
+            'price' => HCI_Pricing::normalize_raw_price($item['price'] ?? null),
             'stock_status' => (string) ($item['stock_status'] ?? ''),
             'stock_quantity' => $item['stock_quantity'] ?? null,
             'category_names' => $category_names,
@@ -616,6 +616,12 @@ final class HCI_Products {
                 return 'نامشخص';
             }
 
+            // قیمت خام (حتی «449991.0000») به عدد فارسی با جداکننده و «تومان»
+            function hciFaPrice(raw) {
+                const n = Math.floor(parseFloat(String(raw)) + 0.5);
+                return isNaN(n) ? '-' : new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(n) + ' تومان';
+            }
+
             function renderVariations(product) {
                 const row = document.getElementById('hci-modal-variations-row');
                 const tbody = document.getElementById('hci-modal-variations-tbody');
@@ -638,7 +644,7 @@ final class HCI_Products {
                     tdAttr.textContent = attrText;
 
                     const tdPrice = document.createElement('td');
-                    tdPrice.textContent = (v.price !== null && v.price !== undefined && v.price !== '') ? v.price : '-';
+                    tdPrice.textContent = (v.price !== null && v.price !== undefined && v.price !== '') ? hciFaPrice(v.price) : '-';
 
                     const tdStock = document.createElement('td');
                     tdStock.textContent = variationStockText(v);
@@ -661,7 +667,7 @@ final class HCI_Products {
                     document.getElementById('hci-modal-name').value = modalState.name;
                     document.getElementById('hci-modal-desc').value = modalState.short_description;
                     document.getElementById('hci-modal-categories').textContent = (product.category_names || []).join(' > ') || '-';
-                    document.getElementById('hci-modal-price').textContent = (product.price !== null ? product.price : '-') + ' (خام؛ فرمول نهایی در جدول بازبینی محاسبه می‌شود)';
+                    document.getElementById('hci-modal-price').textContent = (product.price !== null && product.price !== '' ? hciFaPrice(product.price) : '-') + ' (قیمت در هی‌مد؛ قیمت فروش در سایت شما در مرحله‌ی بازبینی محاسبه می‌شود)';
                     document.getElementById('hci-modal-stock').textContent = product.stock_status === 'instock' ? 'موجود' : 'ناموجود';
                     renderGallery();
                     renderVariations(product);

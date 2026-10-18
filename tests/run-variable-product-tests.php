@@ -190,8 +190,8 @@ test_evidence('خروجی format_product() برای همین سناریو (Sync 
 test_evidence('خروجی build_product_json_entry() (همان چیزی که JS از آن می‌خواند)', $staleClientJson['variations'][0]);
 
 test_assert(
-    $staleClientJson['variations'][0]['price'] === '264990.0000',
-    'قیمت خام دقیقاً همان‌طور که در Screenshot دیده شد منتقل می‌شود (264990.0000)'
+    $staleClientJson['variations'][0]['price'] === '264990', // مرحله ۷: «.0000» مبدا در همان نقطه‌ی ورود نرمال می‌شود (مقدار عددی همان است)
+    'قیمت خام منتقل می‌شود، با «.0000» نرمال‌شده (۲۶۴۹۹۰)'
 );
 test_assert(
     $staleClientJson['variations'][0]['attributes'] === array(),

@@ -842,13 +842,16 @@ final class HCI_Sync {
 
         $changed = false;
 
-        if (array_key_exists('price', $item) && $item['price'] !== null && $item['price'] !== '') {
-            $new_price = (string) HCI_Pricing::resolve_price((float) $item['price']);
-            if ((string) $product->get_regular_price() !== $new_price) {
+        $raw_price = HCI_Pricing::normalize_raw_price($item['price'] ?? null);
+        if ($raw_price !== null) {
+            $new_price = HCI_Pricing::format_store_price(HCI_Pricing::resolve_price((float) $raw_price));
+            $current = (string) $product->get_regular_price();
+            if ($current !== $new_price) {
                 $product->set_regular_price($new_price);
                 $product->set_price($new_price);
                 $changed = true;
-                $outcome['price_updated'] = true;
+                // مقدار قبلی فقط به‌خاطر قالب (مثل «449991.0000») فرق داشت: بی‌صدا درست می‌شود و «تغییر قیمت» شمرده نمی‌شود.
+                $outcome['price_updated'] = !(is_numeric($current) && HCI_Pricing::format_store_price((float) $current) === $new_price);
             }
         }
 

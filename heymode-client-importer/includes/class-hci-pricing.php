@@ -109,4 +109,59 @@ final class HCI_Pricing {
             'errors' => $errors,
         );
     }
+
+    /**
+     * قیمت خام مبدا («449991.0000» از ستون DECIMAL(20,4)) را به رشته‌ی تمیز تبدیل می‌کند:
+     * بدون صفر زائد بعد از اعشار («449991»)، اعشار واقعی حفظ («100000.50» ← «100000.5»).
+     * خالی، نامعتبر و منفی ⇒ null (یعنی «قیمت مشخص نیست»).
+     */
+    public static function normalize_raw_price($raw): ?string {
+        if ($raw === null || is_bool($raw) || is_array($raw)) {
+            return null;
+        }
+        $text = trim((string) $raw);
+        if ($text === '' || !preg_match('/^\d+(\.\d+)?$/', $text)) {
+            return null;
+        }
+        if (strpos($text, '.') !== false) {
+            $text = rtrim(rtrim($text, '0'), '.');
+        }
+        $text = ltrim($text, '0');
+        return $text === '' ? '0' : ($text[0] === '.' ? '0' . $text : $text);
+    }
+
+    /**
+     * رشته‌ای که در ووکامرس ذخیره می‌شود: نزدیک‌ترین تومانِ صحیح (نیم به بالا، همان قاعده‌ی نمایش)،
+     * بدون «.0000» و بدون نویز اعشاری شناور (مثل ۴۹۴۹۹۰٫۱۰۰۰۰۰۰۰۰۰۰۳). تنظیم «تعداد رقم اعشار» ووکامرس
+     * فقط روی نمایش اثر دارد و مقدار ذخیره‌شده را عوض نمی‌کند.
+     */
+    public static function format_store_price(float $value): string {
+        return (string) self::round_display(max(0.0, $value));
+    }
+
+    /** آیا مقدار ذخیره‌شده‌ی قیمت (رشته) عددی و غیرتمیز است؟ مقدار تمیز را برمی‌گرداند، یا null اگر تغییری لازم نیست. */
+    public static function clean_stored_price($stored): ?string {
+        $text = trim((string) $stored);
+        if ($text === '' || !is_numeric($text)) {
+            return null;
+        }
+        $clean = self::format_store_price((float) $text);
+        return $clean !== $text ? $clean : null;
+    }
+
+    /**
+     * فیلتر woocommerce_price_trim_zeros: روی فروشگاه تومانی (IRT/IRR) که تعداد رقم اعشار ووکامرس غیرصفر است،
+     * «٫۰۰۰۰» انتهای قیمتِ صحیح نمایش داده نمی‌شود. فقط وقتی همه‌ی ارقام اعشار صفرند حذف می‌شود (خودِ ووکامرس
+     * همین‌طور رفتار می‌کند)؛ تنظیم سایت مشتری عوض نمی‌شود. با فیلتر hci_trim_price_zeros قابل خاموش‌کردن است.
+     */
+    public static function trim_zeros($trim) {
+        if ($trim || !function_exists('wc_get_price_decimals') || (int) wc_get_price_decimals() <= 0) {
+            return $trim;
+        }
+        $currency = function_exists('get_woocommerce_currency') ? (string) get_woocommerce_currency() : '';
+        if (!in_array($currency, array('IRT', 'IRR', 'IRHT'), true)) {
+            return $trim;
+        }
+        return function_exists('apply_filters') ? (bool) apply_filters('hci_trim_price_zeros', true) : true;
+    }
 }

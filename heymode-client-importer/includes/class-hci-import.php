@@ -55,6 +55,8 @@ final class HCI_Import {
         add_action('before_delete_post', array(__CLASS__, 'on_post_removed'));
         add_action('untrashed_post', array(__CLASS__, 'on_post_restored'));
         add_action('admin_init', array(__CLASS__, 'maybe_cleanup_incomplete_products'));
+        add_action('admin_init', array(__CLASS__, 'maybe_normalize_stored_prices'));
+        add_filter('woocommerce_price_trim_zeros', array('HCI_Pricing', 'trim_zeros'));
     }
 
     public static function on_post_removed($post_id): void {
@@ -188,7 +190,7 @@ final class HCI_Import {
             $variations[] = array(
                 'variation_id' => (int) ($v['variation_id'] ?? 0),
                 'attributes' => $attrs,
-                'price' => isset($v['price']) && $v['price'] !== null && $v['price'] !== '' ? (string) $v['price'] : null,
+                'price' => HCI_Pricing::normalize_raw_price($v['price'] ?? null),
                 'stock_quantity' => isset($v['stock_quantity']) && $v['stock_quantity'] !== null && $v['stock_quantity'] !== '' ? (float) $v['stock_quantity'] : null,
                 'stock_status' => self::sanitize_stock_status($v['stock_status'] ?? null),
                 'sku' => !empty($v['sku']) ? sanitize_text_field((string) $v['sku']) : null,
@@ -222,7 +224,7 @@ final class HCI_Import {
             ))),
             'product_type' => $product_type,
             'sku' => !empty($decoded['sku']) ? sanitize_text_field((string) $decoded['sku']) : null,
-            'price' => isset($decoded['price']) && $decoded['price'] !== null && $decoded['price'] !== '' ? (string) $decoded['price'] : null,
+            'price' => HCI_Pricing::normalize_raw_price($decoded['price'] ?? null),
             'stock_quantity' => isset($decoded['stock_quantity']) && $decoded['stock_quantity'] !== null && $decoded['stock_quantity'] !== '' ? (float) $decoded['stock_quantity'] : null,
             'stock_status' => self::sanitize_stock_status($decoded['stock_status'] ?? null),
             'variations' => $variations,
@@ -851,6 +853,85 @@ final class HCI_Import {
     }
 
     // =========================================================================
+    // اصلاح یک‌باره‌ی قیمت‌های ذخیره‌شده با اعشار زائد («449991.0000»)
+    // =========================================================================
+
+    private const PRICE_FIX_DONE_OPTION = 'hci_price_normalize_done';
+
+    public static function maybe_normalize_stored_prices(): void {
+        if ((string) get_option(self::PRICE_FIX_DONE_OPTION, '') === '1' || !function_exists('wc_get_product')) {
+            return;
+        }
+        $result = self::normalize_stored_prices(100);
+        if ($result['remaining'] === 0) {
+            update_option(self::PRICE_FIX_DONE_OPTION, '1', false);
+        }
+    }
+
+    /**
+     * فقط مقدار regular_price و price محصولات/تنوع‌های واردشده را نرمال می‌کند (عدد یکسان، قالب تمیز)؛
+     * هیچ چیز دیگری لمس نمی‌شود (نه قیمت تخفیفی، نه موجودی، نه وضعیت).
+     *
+     * @return array{fixed:int,remaining:int}
+     */
+    public static function normalize_stored_prices(int $limit): array {
+        $fixed = 0;
+        $remaining = 0;
+        $parents = HCI_DB::get_imported_parent_rows();
+        $parent_ids = array_map(static fn (array $r): int => (int) $r['source_product_id'], $parents);
+        $variation_rows = $parent_ids ? HCI_DB::get_imported_variation_rows_for_parents($parent_ids) : array();
+        $dest_ids = array();
+        foreach ($parents as $row) {
+            if (!empty($row['dest_product_id'])) {
+                $dest_ids[(int) $row['dest_product_id']] = (int) $row['dest_product_id'];
+            }
+        }
+        foreach ($variation_rows as $rows) {
+            foreach ($rows as $row) {
+                if (!empty($row['dest_variation_id'])) {
+                    $dest_ids[(int) $row['dest_variation_id']] = (int) $row['dest_variation_id'];
+                }
+            }
+        }
+        $touched_parents = array();
+        foreach ($dest_ids as $id) {
+            $product = wc_get_product($id);
+            if (!$product) {
+                continue;
+            }
+            $regular = HCI_Pricing::clean_stored_price($product->get_regular_price());
+            $price = HCI_Pricing::clean_stored_price($product->get_price());
+            if ($regular === null && $price === null) {
+                continue;
+            }
+            if ($fixed >= $limit) {
+                $remaining++;
+                continue;
+            }
+            if ($regular !== null) {
+                $product->set_regular_price($regular);
+            }
+            if ($price !== null) {
+                $product->set_price($price);
+            }
+            $product->save();
+            $fixed++;
+            if ($product->get_type() === 'variation') {
+                $touched_parents[(int) $product->get_parent_id()] = true;
+            }
+        }
+        foreach (array_keys($touched_parents) as $parent_id) {
+            if (class_exists('WC_Product_Variable') && method_exists('WC_Product_Variable', 'sync')) {
+                WC_Product_Variable::sync($parent_id);
+            }
+            if (function_exists('wc_delete_product_transients')) {
+                wc_delete_product_transients($parent_id);
+            }
+        }
+        return array('fixed' => $fixed, 'remaining' => $remaining);
+    }
+
+    // =========================================================================
     // مهاجرت یک‌باره: محصولات ناقصِ مانده از نسخه‌های قبلی
     // =========================================================================
 
@@ -1017,8 +1098,9 @@ final class HCI_Import {
             $price_missing = true;
         } else {
             $price_missing = false;
-            $product->set_regular_price((string) $final_price);
-            $product->set_price((string) $final_price);
+            $store_price = HCI_Pricing::format_store_price($final_price);
+            $product->set_regular_price($store_price);
+            $product->set_price($store_price);
         }
 
         self::apply_stock($product, $payload['stock_quantity'] ?? null, $payload['stock_status'] ?? null);
@@ -1115,8 +1197,9 @@ final class HCI_Import {
                     $summary['no_price']++;
                     continue;
                 }
-                $variation_product->set_regular_price((string) $final_price);
-                $variation_product->set_price((string) $final_price);
+                $store_price = HCI_Pricing::format_store_price($final_price);
+                $variation_product->set_regular_price($store_price);
+                $variation_product->set_price($store_price);
 
                 $stock_status = $variation_payload['stock_status'] ?? null;
                 $stock_quantity = $variation_payload['stock_quantity'] ?? null;
@@ -1275,10 +1358,11 @@ final class HCI_Import {
     }
 
     private static function resolved_price($raw_price): ?float {
-        if ($raw_price === null || $raw_price === '') {
+        $clean = HCI_Pricing::normalize_raw_price($raw_price);
+        if ($clean === null) {
             return null;
         }
-        return HCI_Pricing::resolve_price((float) $raw_price);
+        return HCI_Pricing::resolve_price((float) $clean);
     }
 
     /**

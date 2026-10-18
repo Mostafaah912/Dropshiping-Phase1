@@ -84,6 +84,15 @@ wp hci sync
   این دستور همان منطق دکمه‌ی «بروزرسانی همین الان» را اجرا می‌کند و Cursor را فقط بعد از موفقیت کامل جلو می‌برد. اجرای هم‌زمان Action Scheduler و Cron سرور بی‌ضرر است.
 - **گزارش فنی ورود محصول:** `wp hci log` (یا گزینه‌ی `hci_tech_log`، ۱۰۰ رویداد): علت واقعی (کلاس، کد و پیام ووکامرس) ساخته‌نشدن هر تنوع، تلاش دوباره، پاک‌شدن محصول ناقص (`variable_import_rolled_back`)، و SKUهایی که ست نشدند (`variation_sku_skipped`).
 
+## تغییرات ۰.۱۱.۰
+
+- **قیمت بدون «.0000»:** ستون قیمت مبدا `DECIMAL(20,4)` است و رشته‌ی «449991.0000» می‌دهد؛ مشتری در نقطه‌ی ورود نرمال می‌کند (`HCI_Pricing::normalize_raw_price`) و در ووکامرس رشته‌ی صحیح تومان می‌نویسد (`format_store_price`، نیم به بالا). اصلاح یک‌باره‌ی قیمت‌های قبلی: `HCI_Import::normalize_stored_prices` (فقط `regular_price` و `price`؛ پرچم `hci_price_normalize_done`). فیلتر `woocommerce_price_trim_zeros` فقط برای ارز تومانی با رقم اعشار غیرصفر (با فیلتر `hci_trim_price_zeros` خاموش می‌شود).
+- **نام برند در توضیح کوتاه:** `HCI_Brand_Filter` خط‌های دارای «هی‌مد/Hey Mode/heymode.ir» را حذف می‌کند (هنگام ورود، نمایش بازبینی و مودال). فهرست اصطلاح‌ها: `HCI_Brand_Filter::terms()` و فیلتر `hci_brand_terms`. نام محصول هرگز تغییر نمی‌کند؛ فقط در گزارش فنی (`brand_term_in_name`) می‌آید.
+- **تغییر دستی قیمت/موجودی** (`HCI_Manual`): گزینه‌ی `hci_manual_policy` (`overwrite` پیش‌فرض یا `keep`). تشخیص فقط از مسیرهای قصد کاربر: ویرایش کامل و ویرایش تنوع در پیشخوان، ویرایش سریع/گروهی (درخواست دارای `woocommerce_quick_edit_nonce`) و REST (`woocommerce_rest_pre_insert_*`). همه قبل از ذخیره‌اند و `get_changes()` را می‌خوانند؛ کاهش موجودی بعد از سفارش (`wc_update_product_stock`) از این مسیرها نمی‌گذرد، پس محصول پرفروش قفل نمی‌شود. علامت‌ها متای محصول/تنوع: `_hci_manual_price_at`، `_hci_manual_stock_at`، `_hci_last_regular`، `_hci_source_price`، `_hci_source_active`. اگر ابزار دیگری قیمت را مستقیم عوض کند، هنگام بروزرسانی با مقایسه‌ی آخرین قیمتِ نوشته‌شده‌ی افزونه دیده می‌شود (فقط قیمت؛ فقط اگر آن مقدار از قبل ثبت شده باشد).
+- **فهرست مدیریت** در صفحه‌ی بروزرسانی و دکمه‌های «برگرداندن به بروزرسانی خودکار» (`HCI_Sync::return_to_auto`: ابتدا دریافت از هی‌مد، سپس پاک‌کردن علامت و اعمال).
+- **ویرایشگر توضیح کوتاه** (`assets/js/hci-editor.js`): زبانه‌های «دیداری» (TinyMCE وردپرس) و «کد»؛ پاک‌سازی سمت سرور `HCI_UI::clean_html` (قبل از ذخیره و هنگام نمایش) و اکشن AJAX `hci_clean_description`.
+- **نوار فیلتر محصولات** و **بررسی موبایل** (ابزار `tests/tools/mobile-audit.sh`).
+
 ## ظاهر (از ۰.۱۰.۰)
 
 ظاهر همه‌ی صفحه‌ها طبق طراحی Stitch (مرجع در `docs/design/`؛ خودِ فایل‌های HTML آن در پلاگین نیست). `assets/css/hci-admin.css` (متغیرهای `--hci-*`، کلاس‌های `hci-*`، فقط روی صفحه‌های پلاگین و با کلاس `hci-screen` روی body)، `assets/js/hci-admin.js`، فونت Vazirmatn (`assets/fonts/Vazirmatn-Variable.woff2`، مجوز OFL کنارش)، آیکون‌های درون‌خطی Material (`includes/hci-icons.php`، تابع `hci_icon()`؛ مجوز Apache 2.0 در `assets/icons-LICENSE-Apache-2.0.txt`). هیچ منبع خارجی (CDN، Google Fonts، Tailwind) بارگذاری نمی‌شود و تست خودکار این را می‌سنجد.

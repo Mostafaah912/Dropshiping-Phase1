@@ -393,7 +393,41 @@ body.hci-editor-open { overflow: hidden; }
     .hci-stats > .hci-stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
     .hci-btn, .hci-app .button { min-height: 44px; }
 }
+/* موبایل: فیلدها حداقل ۱۶ پیکسل (iOS زوم نکند)، هدف لمسی حداقل ۴۴ */
+@media (max-width: 782px) {
+    .hci-app input[type="text"], .hci-app input[type="search"], .hci-app input[type="number"], .hci-app select, .hci-app textarea,
+    .hci-app .hci-field input[type="text"], .hci-app .hci-field select, .hci-app .hci-input-icon input[type="search"], .hci-editor__code { font-size: 16px; }
+    .hci-app input[type="text"], .hci-app input[type="search"], .hci-app select { min-height: 44px; }
+    .hci-app .hci-desc .hci-desc__edit, .hci-app .button-link, .hci-app .hci-remove-row { min-height: 44px; height: 44px; }
+    .hci-app .hci-review-name { min-width: 180px; }
+    .hci-app .hci-rtable input.hci-review-name { min-height: 44px; }
+    .hci-app .hci-table-wrap > .widefat td, .hci-app .hci-table-wrap > .widefat th { padding: 12px 10px; }
+    .hci-app .hci-card-actions .button, .hci-app .hci-card-actions label { min-height: 44px; display: inline-flex; align-items: center; }
+    .hci-modal input[type="text"], .hci-modal textarea { font-size: 16px; min-height: 44px; }
+    .hci-modal .button, .hci-modal .hci-btn { min-height: 44px; }
+    .hci-app .hci-card-name, .hci-app .hci-table td { overflow-wrap: anywhere; }
+}
+/* جدول بازبینی روی موبایل: هر ردیف یک کارت با برچسب‌ها (کارهای مهم «وارد کن/حذف» همیشه دیده می‌شوند) */
+@media (max-width: 782px) {
+    .hci-app .hci-table-wrap > .hci-rtable { min-width: 0; box-shadow: none; background: transparent; }
+    .hci-rtable thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .hci-rtable, .hci-rtable tbody, .hci-rtable tr, .hci-rtable td { display: block; width: 100%; }
+    .hci-app .hci-rtable.striped > tbody > tr, .hci-app .hci-rtable tr { background: #fff !important; border-radius: var(--hci-radius); box-shadow: var(--hci-shadow); margin: 0 0 16px; padding: 12px 16px; }
+    .hci-app .hci-rtable td { display: grid; grid-template-columns: 96px 1fr; gap: 8px; align-items: start; padding: 8px 0; border: 0; text-align: right; }
+    .hci-app .hci-rtable td::before { content: attr(data-label); font-weight: 600; color: var(--hci-text-2); font-size: 13px; }
+    .hci-app .hci-rtable td[data-label=""]::before { content: none; }
+    .hci-app .hci-rtable td > * { min-width: 0; }
+    .hci-app .hci-rtable .hci-review-name { width: 100%; min-width: 0; }
+    .hci-app .hci-rtable .hci-rtable__actions { grid-template-columns: 1fr; }
+    .hci-app .hci-rtable .hci-rtable__actions .button, .hci-app .hci-rtable .hci-rtable__actions .hci-btn { width: 100%; margin: 0 0 8px !important; }
+    .hci-app .hci-rtable .hci-desc { min-width: 0; }
+    .hci-app .hci-rtable td[data-label="توضیح کوتاه"], .hci-app .hci-rtable td[data-label="عملیات"], .hci-app .hci-rtable td[data-label="سلسله دسته‌بندی"] { grid-template-columns: 1fr; gap: 4px; }
+    .hci-app .hci-rtable td[data-label="عکس"]:not(:has(img)) { display: none; }
+    .hci-app .hci-rtable .hci-brand-note { width: 100%; }
+    .hci-app .hci-rtable .hci-brand-note summary { white-space: normal; }
+}
 @media (max-width: 640px) {
+    .hci-table td a { display: inline-flex; align-items: center; min-height: 44px; }
     .hci-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
     .hci-table, .hci-table tbody, .hci-table tr, .hci-table td { display: block; width: 100%; }
     .hci-table tr { background: var(--hci-card); border-radius: var(--hci-radius); box-shadow: 0 0 0 1px var(--hci-surface-2); margin: 0 0 12px; padding: 8px 12px; }

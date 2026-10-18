@@ -410,7 +410,7 @@ final class HCI_Products {
                 <table class="form-table">
                     <tbody>
                         <tr><th>نام</th><td><input type="text" id="hci-modal-name" class="regular-text" style="width:100%"></td></tr>
-                        <tr><th>توضیح کوتاه</th><td><?php self::render_desc_field('', 'hci-modal-desc', ''); ?></td></tr>
+                        <tr><th>توضیح کوتاه</th><td data-label="توضیح کوتاه"><?php self::render_desc_field('', 'hci-modal-desc', ''); ?></td></tr>
                         <tr><th>گالری تصاویر</th><td><div id="hci-modal-gallery"></div></td></tr>
                         <tr><th>سلسله دسته‌بندی</th><td id="hci-modal-categories"></td></tr>
                         <tr><th>قیمت محاسبه‌شده</th><td id="hci-modal-price"></td></tr>
@@ -1027,7 +1027,7 @@ final class HCI_Products {
             <button type="button" class="button button-primary" id="hci-import-batch">وارد کردن همه</button>
             <strong id="hci-import-counter" style="margin-right:10px"></strong>
         </p>
-        <div class="hci-table-wrap"><table class="widefat striped" style="max-width:1200px">
+        <div class="hci-table-wrap"><table class="widefat striped hci-rtable" style="max-width:1200px">
             <thead>
                 <tr>
                     <th>ردیف</th><th>عکس</th><th>نام</th><th>سلسله دسته‌بندی</th><th>قیمت</th><th>توضیح کوتاه</th><th>وضعیت</th><th>عملیات</th>
@@ -1076,11 +1076,11 @@ final class HCI_Products {
                     );
                     ?>
                     <tr data-id="<?php echo esc_attr((string) $source_product_id); ?>" data-sku="<?php echo esc_attr($source_sku); ?>" data-entry="<?php echo esc_attr((string) wp_json_encode($entry_payload)); ?>">
-                        <td><?php echo esc_html(HCI_UI::number($row_number++)); ?></td>
-                        <td><?php if (!empty($entry['featured_image'])) : ?><img src="<?php echo esc_url($entry['featured_image']); ?>" style="width:48px;height:48px;object-fit:cover"><?php endif; ?></td>
-                        <td><input type="text" class="hci-review-name" value="<?php echo esc_attr((string) ($entry['name'] ?? '')); ?>" style="width:100%"></td>
-                        <td><?php echo esc_html(implode(' > ', (array) ($entry['category_names'] ?? array()))); ?></td>
-                        <td<?php echo $price_display['title'] !== '' ? ' title="' . esc_attr($price_display['title']) . '"' : ''; ?>>
+                        <td data-label="ردیف"><?php echo esc_html(HCI_UI::number($row_number++)); ?></td>
+                        <td data-label="عکس"><?php if (!empty($entry['featured_image'])) : ?><img src="<?php echo esc_url($entry['featured_image']); ?>" style="width:48px;height:48px;object-fit:cover"><?php endif; ?></td>
+                        <td data-label="نام"><input type="text" class="hci-review-name" value="<?php echo esc_attr((string) ($entry['name'] ?? '')); ?>" style="width:100%"></td>
+                        <td data-label="سلسله دسته‌بندی"><?php echo esc_html(implode(' > ', (array) ($entry['category_names'] ?? array()))); ?></td>
+                        <td data-label="قیمت"<?php echo $price_display['title'] !== '' ? ' title="' . esc_attr($price_display['title']) . '"' : ''; ?>>
                             <?php echo esc_html($price_display['display']); ?>
                             <?php if ($price_display['is_range']) : ?><br><span style="font-size:10px;color:#5d5f70">(چند قیمتی — برای دیدن جزئیات، نشانگر را روی قیمت نگه دارید)</span><?php endif; ?>
                         </td>
@@ -1090,10 +1090,10 @@ final class HCI_Products {
                                     <ul><?php foreach ($brand_lines as $line) : ?><li><?php echo esc_html($line); ?></li><?php endforeach; ?></ul>
                                 </details>
                             <?php endif; ?></td>
-                        <td class="hci-status-cell" data-id="<?php echo esc_attr((string) $source_product_id); ?>">
+                        <td class="hci-status-cell" data-label="وضعیت" data-id="<?php echo esc_attr((string) $source_product_id); ?>">
                             <?php echo self::render_status_badge($status, $status_message); ?>
                         </td>
-                        <td>
+                        <td data-label="عملیات" class="hci-rtable__actions">
                             <?php if ($is_blocked) : ?>
                                 <button type="button" class="button" disabled>در حال وارد شدن…</button>
                             <?php elseif ($is_duplicate) : ?>

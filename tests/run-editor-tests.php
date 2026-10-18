@@ -134,7 +134,20 @@ if (!is_file($chrome)) {
         P.forEach(function (p) { out.push(HciEditor.sanitizeHtml(p)); });
         var d = document.createElement("div"); d.id = "r"; d.textContent = JSON.stringify({ out: out, pwn: window.pwn }); document.body.appendChild(d);
         </script></body>');
-    $dom = (string) shell_exec(escapeshellarg($chrome) . ' --headless=new --disable-gpu --allow-file-access-from-files --virtual-time-budget=3000 --dump-dom ' . escapeshellarg('file://' . $page) . ' 2>/dev/null');
+    // Chrome گاهی بعد از چاپ خروجی بسته نمی‌شود؛ پس با زمان‌سنج اجرا و در پایان بسته می‌شود.
+    $proc = proc_open(array($chrome, '--headless=new', '--disable-gpu', '--allow-file-access-from-files', '--virtual-time-budget=3000', '--dump-dom', 'file://' . $page), array(1 => array('pipe', 'w'), 2 => array('file', '/dev/null', 'w')), $pipes);
+    $dom = '';
+    if (is_resource($proc)) {
+        stream_set_blocking($pipes[1], false);
+        $deadline = microtime(true) + 25;
+        while (microtime(true) < $deadline) {
+            $dom .= (string) stream_get_contents($pipes[1]);
+            if (strpos($dom, '</html>') !== false) { break; }
+            usleep(100000);
+        }
+        proc_terminate($proc, 9);
+        proc_close($proc);
+    }
     @unlink($page);
     preg_match('#<div id="r">(.*?)</div>#s', $dom, $rm);
     $res = json_decode(html_entity_decode($rm[1] ?? ''), true);

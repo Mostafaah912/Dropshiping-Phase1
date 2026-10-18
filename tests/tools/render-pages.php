@@ -89,4 +89,57 @@ $_GET = array('page' => 'heymode-client-importer-products');
 shot_save('products', shot_render(fn () => HCI_Products::render_grid_page()));
 $_GET = array('page' => 'heymode-client-importer-review');
 shot_save('review', shot_render(fn () => HCI_Products::render_review_page()));
-echo "ok\n";
+
+// ---------------------------------------------------------------- مرحله ۷: حالت‌های تازه
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'pricing');
+update_option('hci_manual_policy', 'keep', false);
+shot_save('pricing-keep', shot_render(fn () => HCI_Admin::render_page()));
+
+// فهرست تغییر دستی (نام‌های بلند فارسی)
+$long = array('رژ لب مایع مات ماندگار با فرمول مرطوب‌کننده و عصاره‌ی ویتامین ای (رنگ شماره‌ی چهل و دو)', 'سایه چشم پالت دوازده رنگ', 'ریمل حجم‌دهنده ضدآب', 'کرم پودر مات با پوشش کامل', 'تینت لب پیل‌آف استخری اولی بولا');
+for ($i = 1; $i <= 25; $i++) {
+    $mp = new WC_Product_Simple(); $mp->set_name($long[$i % 5] . ' ' . HCI_UI::digits((string) $i)); $mp->set_regular_price((string) (100000 + $i * 1234)); $mp->set_sku('vsp-' . $i);
+    $mid = $mp->save();
+    update_post_meta($mid, '_hci_source_product_id', 500 + $i);
+    update_post_meta($mid, '_hci_manual_price_at', $now - 3600 * $i);
+    if ($i % 3 === 0) { update_post_meta($mid, '_hci_manual_stock_at', $now - 1800 * $i); }
+    if ($i % 7 === 0) { update_post_meta($mid, '_hci_source_active', 0); }
+    update_post_meta($mid, '_hci_source_price', (string) (90000 + $i * 1000));
+}
+update_option('hci_sync_history', $hist, false);
+update_option('hci_sync_cursor_gmt', gmdate('Y-m-d H:i:s', $now - 3600), false);
+update_option('hci_last_sync_summary', array_merge($hist[0], array('skipped_manual' => 25)), false);
+$_GET = array();
+shot_save('sync-manual', shot_render(fn () => HCI_Sync::render_page()));
+update_option('hci_manual_policy', 'overwrite', false);
+
+// محصولات: فهرست بزرگ‌تر با نام‌های بلند
+$many = array();
+for ($i = 1; $i <= 12; $i++) { $many[] = $entry(200 + $i, $long[$i % 5], $i % 4 === 0 ? 'variable' : 'simple'); $many[$i - 1]['category_path'] = array(array('id' => 7, 'name' => 'آرایش', 'slug' => 'a', 'parent_id' => null)); }
+set_transient('hci_products_cache', $many, 600);
+$_GET = array('page' => 'heymode-client-importer-products');
+$gridHtml = shot_render(fn () => HCI_Products::render_grid_page());
+shot_save('products-many', $gridHtml);
+// ورقه‌ی فیلتر باز (موبایل)
+shot_save('products-sheet', str_replace(array('class="wrap hci-app"', 'class="hci-filter-sheet"', 'id="hci-sheet-backdrop" hidden'), array('class="wrap hci-app hci-js"', 'class="hci-filter-sheet hci-is-open"', 'id="hci-sheet-backdrop"'), $gridHtml));
+// نوار انتخاب نمایان
+shot_save('products-selected', str_replace(array('id="hci-selbar" hidden', 'class="hci-gridform"', '<strong id="hci-selection-counter" class="hci-selbar__count" aria-live="polite"></strong>'), array('id="hci-selbar"', 'class="hci-gridform hci-has-selection"', '<strong id="hci-selection-counter" class="hci-selbar__count" aria-live="polite">۳ محصول انتخاب شده</strong>'), $gridHtml));
+// مودال «بفروشش» باز
+shot_save('products-modal', str_replace('id="hci-modal-overlay" class="hci-modal-overlay" style="display:none"', 'id="hci-modal-overlay" class="hci-modal-overlay"', $gridHtml));
+$_GET = array('page' => 'heymode-client-importer-products', 'category' => '7', 'stock' => 'instock', 'only_not_imported' => '1', 'sort' => 'cheapest', 's' => 'رژ');
+shot_save('products-filtered', shot_render(fn () => HCI_Products::render_grid_page()));
+$_GET = array('page' => 'heymode-client-importer-products', 's' => 'محصولی-که-وجود-ندارد');
+shot_save('products-empty', shot_render(fn () => HCI_Products::render_grid_page()));
+
+// بازبینی با پیش‌نمایش توضیح و هشدار نام برند + پنجره‌ی ویرایش
+$rv = array();
+foreach (array(301 => '<p>ضدآب، ماندگار و <strong>بدون لک‌شدگی</strong>.</p><ul><li>مناسب انواع پوست</li><li>حجم ۳۰ میلی‌لیتر</li></ul><p>فروشگاه هی‌مد</p>', 302 => '<p>توضیح کوتاه بسیار بسیار طولانی برای بررسی شکستن متن در موبایل: این محصول با فرمولی ویژه ساخته شده و برای استفاده‌ی روزانه مناسب است و رنگ آن تا ساعت‌ها روی پوست باقی می‌ماند.</p>') as $id => $d) {
+    $e = $entry($id, $long[$id % 5], 'simple'); $e['short_description'] = $d; $rv[(string) $id] = $e;
+}
+set_transient('hci_selection_4', $rv, 1800);
+$_GET = array('page' => 'heymode-client-importer-review');
+$revHtml = shot_render(fn () => HCI_Products::render_review_page());
+shot_save('review-desc', $revHtml);
+shot_save('review-editor', str_replace(array('id="hci-editor-overlay" hidden', 'id="hci-editor-code" class="hci-editor__code" rows="12" dir="ltr" hidden', 'id="hci-editor-visual-wrap"', 'id="hci-editor-tab-visual" class="hci-tab hci-tab--active" aria-selected="true"', 'id="hci-editor-tab-code" class="hci-tab" aria-selected="false"'), array('id="hci-editor-overlay"', 'id="hci-editor-code" class="hci-editor__code" rows="12" dir="ltr"', 'id="hci-editor-visual-wrap" hidden', 'id="hci-editor-tab-visual" class="hci-tab" aria-selected="false"', 'id="hci-editor-tab-code" class="hci-tab hci-tab--active" aria-selected="true"'), $revHtml));
+echo "ok2\n";
+

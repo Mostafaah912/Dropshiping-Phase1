@@ -164,6 +164,20 @@
         var target = null;
         var opener = null;
 
+        // موبایل: وقتی کیبورد باز می‌شود پنجره به اندازه‌ی بخش دیدنی کوچک می‌شود تا دکمه‌های «ذخیره/انصراف» و فیلد زیر کیبورد نمانند.
+        function fitViewport() {
+            var vv = root.visualViewport;
+            if (!vv || overlay.hidden) { return; }
+            overlay.style.height = Math.round(vv.height) + 'px';
+            overlay.style.top = Math.round(vv.offsetTop) + 'px';
+            overlay.style.bottom = 'auto';
+        }
+        function resetViewport() { overlay.style.height = ''; overlay.style.top = ''; overlay.style.bottom = ''; }
+        if (root.visualViewport) {
+            root.visualViewport.addEventListener('resize', fitViewport);
+            root.visualViewport.addEventListener('scroll', fitViewport);
+        }
+
         var ui = {
             visualAvailable: function () { return ensureVisual() && !!root.tinymce.get(VISUAL_ID); },
             getVisual: function () {
@@ -202,6 +216,7 @@
             setNotice: function (t) { noticeBox.hidden = !t; noticeBox.textContent = t; },
             close: function () {
                 overlay.hidden = true;
+                resetViewport();
                 document.body.classList.remove('hci-editor-open');
                 if (opener && opener.focus) { try { opener.focus(); } catch (e) { /* ignore */ } }
             },
@@ -237,6 +252,7 @@
             if (!target) { return; }
             opener = btn;
             overlay.hidden = false;
+            fitViewport();
             document.body.classList.add('hci-editor-open');
             controller.open(target.value);
             var first = tabVisual;

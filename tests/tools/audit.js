@@ -31,5 +31,12 @@ function hciAudit(doc, win) {
         var fs = parseFloat(win.getComputedStyle(f).fontSize);
         if (fs < 16) { out.smallFonts.push(desc(f) + ' ' + fs + 'px'); }
     }
+    // متن اصلی آموزش حداقل ۱۶ پیکسل
+    var texts = doc.querySelectorAll('.hci-lesson__body p, .hci-lesson__body li, .hci-lesson__body dd, .hci-faq summary');
+    for (var m = 0; m < texts.length; m++) {
+        if (!visible(texts[m])) { continue; }
+        var tf = parseFloat(win.getComputedStyle(texts[m]).fontSize);
+        if (tf < 16) { out.smallFonts.push(desc(texts[m]) + ' ' + tf + 'px'); }
+    }
     return out;
 }

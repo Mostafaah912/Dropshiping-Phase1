@@ -221,6 +221,16 @@ $GLOBALS['__test_current_user_can'] = true;
 $GLOBALS['__test_last_redirect'] = null;
 $GLOBALS['__test_last_json_response'] = null;
 
+function get_user_meta(int $user_id, string $key = '', bool $single = false) {
+    $v = $GLOBALS['__test_user_meta'][$user_id][$key] ?? ($single ? '' : array());
+    return $v;
+}
+function update_user_meta(int $user_id, string $key, $value): bool {
+    $GLOBALS['__test_user_meta'][$user_id][$key] = $value;
+    return true;
+}
+function wp_get_referer() { return $GLOBALS['__test_referer'] ?? false; }
+
 function get_current_user_id(): int {
     return (int) $GLOBALS['__test_current_user_id'];
 }
@@ -1165,10 +1175,12 @@ require_once HCI_REPO_ROOT . '/includes/class-hci-pricing.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-brand-filter.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-manual.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-ui.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-illustrations.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-products.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-import.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-sync.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-admin.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-guide.php';
 
 // ---------------------------------------------------------------------------
 // Assertion helpers ساده

@@ -300,5 +300,33 @@ foreach (array('manual_returned', 'manual_failed', 'manual_none') as $n) {
 }
 $GLOBALS['__test_options']['hci_manual_policy'] = 'overwrite';
 
+
+// مرحله ۸: صفحه‌ی آموزش و نوار آموزش چهارقدمی
+test_section('مرحله ۸ — صفحه‌ی آموزش و متن‌های تازه');
+pl_conn_state('connected');
+$GLOBALS['__test_options']['hci_manual_policy'] = 'overwrite';
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'guide');
+$guideHtml = pl_render(fn () => HCI_Admin::render_page());
+pl_check_state('آموزش (همه‌ی درس‌ها)', $guideHtml);
+pl_check_page('آموزش', $guideHtml);
+foreach (array('disabled', 'unreachable', 'not_activated') as $st) {
+    pl_conn_state($st);
+    pl_check_state("آموزش: اتصال {$st}", pl_render(fn () => HCI_Admin::render_page()));
+}
+pl_conn_state('connected');
+$GLOBALS['__test_user_meta'] = array();
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'pricing');
+$tourHtml = pl_render(fn () => HCI_Admin::render_page());
+pl_check_state('قیمت‌گذاری با نوار آموزش چهارقدمی و لینک آموزش', $tourHtml);
+test_assert(strpos($tourHtml, 'hci-tour') !== false && strpos($tourHtml, 'hci-guide-link') !== false, 'نوار و لینک آموزش رندر شد');
+// واژه‌های فنی که ممکن است در آموزش بیایند
+$gText = pl_visible_text($guideHtml);
+foreach (array('import', 'draft', 'sync', 'cursor', 'cron', 'sku', 'variation', 'webhook', 'ajax', 'json', 'plugin', 'woocommerce', 'transient', 'nonce', 'html', 'wp-', 'rest') as $w) {
+    test_assert(stripos($gText, $w) === false, "آموزش: واژه‌ی لاتین فنی «{$w}» نیست");
+}
+foreach (array('اسکریپت', 'کوکی', 'دیتابیس', 'کلاس', 'تابع', 'پلاگین', 'ایندکس', 'کد خطا', 'لاگ') as $w) {
+    test_assert(strpos($gText, $w) === false, "آموزش: واژه‌ی فنی فارسی «{$w}» نیست");
+}
+
 echo "\n=== جمع‌بندی ===\nPASS: {$GLOBALS['__test_passes']}\nFAIL: {$GLOBALS['__test_failures']}\n";
 exit($GLOBALS['__test_failures'] > 0 ? 1 : 0);

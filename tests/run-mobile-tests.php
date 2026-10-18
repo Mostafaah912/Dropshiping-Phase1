@@ -19,7 +19,9 @@ test_assert(strpos($css, '.hci-editor-overlay { padding: 0; align-items: stretch
 test_assert(strpos($ed, 'visualViewport') !== false && strpos($ed, 'resetViewport') !== false, 'کیبورد موبایل: پنجره‌ی ویرایش به بخش دیدنی (visualViewport) فشرده می‌شود');
 test_assert(strpos($css, 'overflow-wrap: anywhere') !== false, 'نام‌های طولانی فارسی در کارت و جدول می‌شکنند');
 test_assert(strpos($css, '.hci-tabs { display: flex; gap: 4px; padding: 0 16px; overflow-x: auto;') !== false && strpos((string) file_get_contents(HCI_REPO_ROOT . '/assets/js/hci-admin.js'), "inline: 'center'") !== false, 'تب‌بار افقی با تب فعال در دید');
-test_assert(strpos($css, '#wpadminbar') === false && strpos($css, '#adminmenu') === false && !preg_match('/\.hci-appbar[^{]*\{[^}]*position:\s*(fixed|sticky)/', $css), 'نوار بالا و منوی وردپرس دست‌نخورده؛ هدر ما fixed نیست (روی آن‌ها نمی‌افتد)');
+// مرحله ۸: فقط قاعده‌های چاپ (@media print) منو و نوار وردپرس را مخفی می‌کنند؛ روی صفحه‌ی نمایش دست نمی‌زنیم.
+$cssScreen = preg_replace('/@media print\s*\{(?:[^{}]|\{[^{}]*\})*\}/', '', $css);
+test_assert(strpos($cssScreen, '#wpadminbar') === false && strpos($cssScreen, '#adminmenu') === false && !preg_match('/\.hci-appbar[^{]*\{[^}]*position:\s*(fixed|sticky)/', $css), 'نوار بالا و منوی وردپرس دست‌نخورده؛ هدر ما fixed نیست (روی آن‌ها نمی‌افتد)');
 test_assert(strpos($css, 'z-index: 100001') !== false && strpos($css, 'z-index: 100002') !== false, 'ورقه‌ها و پنجره‌ها بالاتر از نوار بالای وردپرس (۹۹۹۹۹)');
 
 test_section('HTML: inputmode و برچسب فیلدها');
@@ -43,7 +45,7 @@ if (getenv('HCI_RUN_MOBILE_AUDIT') !== '1' || !is_file($chrome) || !is_file($wpc
     $dir = sys_get_temp_dir() . '/hci-audit-' . getmypid();
     mkdir($dir);
     shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/tools/render-pages.php') . ' ' . escapeshellarg($dir) . ' >/dev/null 2>&1');
-    $pages = array('pricing', 'pricing-keep', 'reset', 'sync-ok', 'sync-manual', 'products-many', 'products-sheet', 'products-selected', 'products-modal', 'products-empty', 'review-desc', 'review-editor');
+    $pages = array('pricing', 'pricing-keep', 'reset', 'sync-ok', 'sync-manual', 'products-many', 'products-sheet', 'products-selected', 'products-modal', 'products-empty', 'review-desc', 'review-editor', 'guide-open');
     $out = (string) shell_exec('HTML_DIR=' . escapeshellarg($dir) . ' ' . escapeshellarg(__DIR__ . '/tools/mobile-audit.sh') . ' ' . implode(' ', $pages));
     $bad = array();
     $n = 0;

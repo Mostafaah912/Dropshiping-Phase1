@@ -78,7 +78,7 @@ $expectActive = array('اتصال' => 'اتصال', 'قیمت‌گذاری' => '
 foreach ($pages as $label => $_) {
     $h = $htmls[$label];
     test_assert(strpos($h, 'dir="rtl"') !== false && strpos($h, 'class="wrap hci-app"') !== false && strpos($h, 'hci-appbar') !== false && strpos($h, 'تنظیمات هی‌مد') !== false && strpos($h, 'مدیریت یکپارچه افزونه') !== false, "[{$label}] لفاف hci-app راست‌به‌چپ و هدر «تنظیمات هی‌مد»");
-    test_assert(preg_match_all('/<a [^>]*class="hci-tab[ "]/', $h) === 4 && strpos($h, 'tab=connection') !== false && strpos($h, 'tab=pricing') !== false && strpos($h, 'tab=reset') !== false && strpos($h, 'page=heymode-client-importer-sync') !== false, "[{$label}] چهار تب با لینک واقعی");
+    test_assert(preg_match_all('/<a [^>]*class="hci-tab[ "]/', $h) === 5 && strpos($h, 'tab=guide') !== false && strpos($h, 'tab=connection') !== false && strpos($h, 'tab=pricing') !== false && strpos($h, 'tab=reset') !== false && strpos($h, 'page=heymode-client-importer-sync') !== false, "[{$label}] پنج تب (چهار تب قبلی + «آموزش» در آخر) با لینک واقعی");
     $count = substr_count($h, 'aria-current="page"');
     if (isset($expectActive[$label])) {
         preg_match('#<a [^>]*aria-current="page"[^>]*>.*?</a>#su', $h, $m);
@@ -88,7 +88,9 @@ foreach ($pages as $label => $_) {
     }
 }
 test_assert(!preg_match('/\.hci-appbar[^{]*\{[^}]*position:\s*(fixed|sticky)/', $css) && !preg_match('/\.hci-(header|tabs)[^{]*\{[^}]*position:\s*(fixed|sticky)/', $css), 'هدر و تب‌ها fixed/sticky نیستند');
-test_assert(strpos($css, '#wpcontent') === false && strpos($css, '#adminmenu') === false && strpos($css, '#wpadminbar') === false, 'CSS به #wpcontent، منو و نوار وردپرس دست نمی‌زند');
+// مرحله ۸: قاعده‌های @media print (برای چاپ آموزش) کنار گذاشته می‌شوند؛ روی صفحه‌ی نمایش چیزی تغییر نمی‌کند.
+$cssScreen = preg_replace('/@media print\s*\{(?:[^{}]|\{[^{}]*\})*\}/', '', $css);
+test_assert(strpos($cssScreen, '#wpcontent') === false && strpos($cssScreen, '#adminmenu') === false && strpos($cssScreen, '#wpadminbar') === false, 'CSS به #wpcontent، منو و نوار وردپرس دست نمی‌زند');
 test_assert(strpos($css, 'body.hci-screen') !== false && preg_match_all('/^[^@\/\s}][^{]*\{/m', $css, $sel) && count(array_filter($sel[0], static fn ($r) => strpos($r, 'hci-') === false && strpos($r, 'from') === false && strpos($r, 'to') === false && strpos($r, '@') === false && strpos($r, '%') === false)) === 0, 'همه‌ی قاعده‌های CSS زیر پیشوند hci- یا body.hci-screen‌اند (به بقیه‌ی پیشخوان اثری ندارند)');
 
 test_section('کلاس body و بارگذاری فقط روی صفحه‌ی پلاگین');

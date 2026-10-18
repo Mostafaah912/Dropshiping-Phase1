@@ -141,5 +141,16 @@ $_GET = array('page' => 'heymode-client-importer-review');
 $revHtml = shot_render(fn () => HCI_Products::render_review_page());
 shot_save('review-desc', $revHtml);
 shot_save('review-editor', str_replace(array('id="hci-editor-overlay" hidden', 'id="hci-editor-code" class="hci-editor__code" rows="12" dir="ltr" hidden', 'id="hci-editor-visual-wrap"', 'id="hci-editor-tab-visual" class="hci-tab hci-tab--active" aria-selected="true"', 'id="hci-editor-tab-code" class="hci-tab" aria-selected="false"'), array('id="hci-editor-overlay"', 'id="hci-editor-code" class="hci-editor__code" rows="12" dir="ltr"', 'id="hci-editor-visual-wrap" hidden', 'id="hci-editor-tab-visual" class="hci-tab" aria-selected="false"', 'id="hci-editor-tab-code" class="hci-tab hci-tab--active" aria-selected="true"'), $revHtml));
+// ---------------------------------------------------------------- مرحله ۸: آموزش
+$_GET = array('page' => 'heymode-client-importer', 'tab' => 'guide');
+$guideHtml = shot_render(fn () => HCI_Admin::render_page());
+shot_save('guide', $guideHtml);
+shot_save('guide-open', preg_replace('/<details class="hci-lesson" id="([^"]+)">/', '<details class="hci-lesson" id="$1" open>', str_replace('<details><summary>', '<details open><summary>', $guideHtml)));
+// هر درس جدا (فقط همان باز) برای اسکرین‌شات تک‌تک درس‌ها
+$closed = str_replace(' open>', '>', $guideHtml);
+foreach (HCI_Guide::lessons() as $i => $l) {
+    $one = str_replace('<details class="hci-lesson" id="' . $l['id'] . '">', '<details class="hci-lesson" id="' . $l['id'] . '" open>', $closed);
+    shot_save('guide-lesson-' . ($i + 1), $one);
+}
 echo "ok2\n";
 

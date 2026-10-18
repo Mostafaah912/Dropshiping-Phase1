@@ -82,15 +82,18 @@ HCI_Import::process_import_action(78);
 $row = HCI_DB::get_map_row(78);
 test_evidence('پیام', $row['error_message']);
 test_assert($row['import_status'] === HCI_DB::STATUS_PARTIAL, 'partial');
-test_assert(strpos((string) $row['error_message'], 'رنگ 1') !== false && strpos((string) $row['error_message'], 'رنگ 2') !== false, 'پیام نام تنوع‌های ساخته‌نشده را می‌گوید (نه فقط «ساخته نشد»)');
+// رفتار عمداً عوض شد (کار ۳): پیام مشتری ساده است و نام/علت فنی هر تنوع به گزارش فنی رفته است.
+$techLog = json_encode(HCI_Log::all(), JSON_UNESCAPED_UNICODE);
+test_assert(strpos((string) $row['error_message'], 'ساخته نشد') !== false && strpos((string) $row['error_message'], 'Exception') === false, 'پیام مشتری ساده و فارسی است');
+test_assert(strpos($techLog, 'رنگ 1') !== false && strpos($techLog, 'رنگ 2') !== false && strpos($techLog, 'شبیه‌سازی خطای ساخت تنوع') !== false, 'نام و علت واقعی هر تنوع در گزارش فنی ثبت شد');
+test_assert(empty($row['dest_product_id']) && ir_parents_created() === 0, 'محصول ناقص در فروشگاه نماند (ردیف «ناقص» بدون محصول)');
 
 $GLOBALS['__fake_wc_variation_save_throws'] = false;
-$parentsBefore = ir_parents_created();
 $GLOBALS['__fake_sideload_timeouts'] = array();
 HCI_DB::queue_import(78, 'hmp-78', (string) wp_json_encode(ir_variable_payload(2, array('sku' => 'hmp-78', 'featured_image' => 'https://x.test/f.jpg'))));
 HCI_Import::process_import_action(78);
 $row = HCI_DB::get_map_row(78);
-test_assert($row['import_status'] === HCI_DB::STATUS_IMPORTED && ir_parents_created() === $parentsBefore, 'تلاش مجدد همان والد را کامل کرد، والد تازه نساخت');
+test_assert($row['import_status'] === HCI_DB::STATUS_IMPORTED && ir_parents_created() === 1, 'تلاش مجدد محصول را کامل ساخت و فقط یک والد در فروشگاه است (دوبل نشد)');
 test_assert(count(array_filter($GLOBALS['__fake_wc_products'], static fn ($p) => $p['type'] === 'variation')) === 2, 'هر دو تنوع ساخته شد');
 
 // تلاش مجددِ دوم، تنوع‌ها و تصویرِ سالم را دوباره نمی‌سازد/دانلود نمی‌کند

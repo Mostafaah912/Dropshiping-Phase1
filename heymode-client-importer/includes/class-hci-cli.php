@@ -47,6 +47,27 @@ final class HCI_CLI {
             (int) ($summary['errors'] ?? 0)
         ));
     }
+
+    /**
+     * گزارش فنی ورود محصولات (آخرین ۱۰۰ رویداد): علت واقعی ساخته‌نشدن هر تنوع،
+     * تلاش دوباره، و پاک‌شدن محصولِ ناقص. برای پشتیبان فنی.
+     *
+     * ## EXAMPLES
+     *
+     *     wp hci log
+     *
+     * @when after_wp_load
+     */
+    public function log(array $args, array $assoc_args): void {
+        $entries = HCI_Log::all();
+        if (!$entries) {
+            WP_CLI::success('گزارشی ثبت نشده است.');
+            return;
+        }
+        foreach ($entries as $entry) {
+            WP_CLI::line($entry['time'] . ' UTC  ' . $entry['event'] . '  ' . wp_json_encode($entry['context'], JSON_UNESCAPED_UNICODE));
+        }
+    }
 }
 
 WP_CLI::add_command('hci', 'HCI_CLI');

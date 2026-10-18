@@ -83,6 +83,7 @@ final class HCI_Admin {
         <div class="wrap">
             <h1>HeyMode Client Importer — v<?php echo esc_html(HCI_VERSION); ?></h1>
 
+            <?php self::render_cleanup_notice(); ?>
             <?php if ($notice === 'connection_checked') : ?>
                 <div class="notice notice-info is-dismissible"><p>اتصال دوباره بررسی شد.</p></div>
             <?php elseif ($notice === 'pricing_saved') : ?>
@@ -124,6 +125,14 @@ final class HCI_Admin {
             </div>
         </div>
         <?php
+    }
+
+    /** پیام یک‌بارمصرف مهاجرت محصولات ناقص قبلی (فقط یک‌بار نشان داده می‌شود). */
+    public static function render_cleanup_notice(): void {
+        $message = HCI_Import::pop_cleanup_notice();
+        if ($message !== null) {
+            echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html($message) . '</p></div>';
+        }
     }
 
     private static function render_connection_tab(): void {

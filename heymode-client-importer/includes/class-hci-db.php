@@ -690,4 +690,39 @@ final class HCI_DB {
         );
         return true;
     }
+
+    /**
+     * ردیف‌های تنوع‌های یک محصول (نه ردیف والد).
+     * @return array<int,array<string,mixed>>
+     */
+    public static function get_variation_rows(int $source_product_id): array {
+        global $wpdb;
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM ' . self::product_map_table() . ' WHERE source_product_id = %d AND source_variation_id IS NOT NULL',
+            $source_product_id
+        ), ARRAY_A);
+        return is_array($rows) ? $rows : array();
+    }
+
+    /** ردیف تنوع‌های یک محصول پاک می‌شود (وقتی خودِ محصول از فروشگاه برداشته شده). */
+    public static function delete_variation_rows(int $source_product_id): void {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare(
+            'DELETE FROM ' . self::product_map_table() . ' WHERE source_product_id = %d AND source_variation_id IS NOT NULL',
+            $source_product_id
+        ));
+    }
+
+    /**
+     * ردیف والدِ محصولاتی که «ناقص» ثبت شده‌اند و هنوز به محصولی در فروشگاه اشاره می‌کنند.
+     * @return array<int,array<string,mixed>>
+     */
+    public static function get_partial_parent_rows_with_product(): array {
+        global $wpdb;
+        $rows = $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM ' . self::product_map_table() . ' WHERE source_variation_id IS NULL AND import_status = %s AND dest_product_id IS NOT NULL ORDER BY id ASC',
+            self::STATUS_PARTIAL
+        ), ARRAY_A);
+        return is_array($rows) ? $rows : array();
+    }
 }

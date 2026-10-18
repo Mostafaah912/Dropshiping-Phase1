@@ -116,11 +116,12 @@ test_section('شکست ساخت تنوع ⇒ هرگز imported نمی‌شود +
 $w = vf_reset();
 $GLOBALS['__fake_wc_variation_save_throws'] = true;
 $row = vf_run(4995, vf_payload());
-test_assert($row['import_status'] === HCI_DB::STATUS_PARTIAL && strpos((string) $row['error_message'], 'ساخته نشدند') !== false, 'partial با پیام ساده فارسی (نام تنوع‌ها را می‌گوید)');
-$parentId = (int) $row['dest_product_id'];
+// رفتار عمداً عوض شد (کار ۳): همه یا هیچ؛ والد ناقص پاک می‌شود و پیام ساده است (نام تنوع‌ها در گزارش فنی).
+test_assert($row['import_status'] === HCI_DB::STATUS_PARTIAL && strpos((string) $row['error_message'], 'ساخته نشد') !== false, 'partial با پیام ساده فارسی');
+test_assert(empty($row['dest_product_id']) && count(vf_variations()) === 0 && count(array_filter($GLOBALS['__fake_wc_products'], static fn ($p) => $p['type'] === 'variable')) === 0, 'نه والد نه تنوع ناقصی در فروشگاه نماند');
 $GLOBALS['__fake_wc_variation_save_throws'] = false;
 $row = vf_run(4995, vf_payload()); // «تلاش مجدد»
-test_assert($row['import_status'] === HCI_DB::STATUS_IMPORTED && (int) $row['dest_product_id'] === $parentId && count(vf_variations()) === 3, 'Retry فقط تنوع‌ها را ساخت، والد تکراری نشد');
+test_assert($row['import_status'] === HCI_DB::STATUS_IMPORTED && !empty($row['dest_product_id']) && count(vf_variations()) === 3 && count(array_filter($GLOBALS['__fake_wc_products'], static fn ($p) => $p['type'] === 'variable')) === 1, 'Retry محصول را کامل ساخت و فقط یک والد دارد (دوبل نشد)');
 
 test_section('ترمیم محصول قدیمی imported بدون تنوع');
 $w = vf_reset();

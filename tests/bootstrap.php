@@ -690,6 +690,22 @@ function hci_test_reset_wc_fakes(): void {
     $GLOBALS['__fake_wc_cleared_transients'] = array();
     $GLOBALS['__fake_wc_variation_save_throws'] = false;
     $GLOBALS['__fake_wp_insert_term_fail'] = array();
+    $GLOBALS['__fake_deleted_posts'] = array();
+    $GLOBALS['__fake_deleted_attachments'] = array();
+    $GLOBALS['__fake_deleted_terms'] = array();
+    $GLOBALS['__fake_wc_enforce_unique_sku'] = true;
+    $GLOBALS['__test_options']['hci_tech_log'] = null;
+    unset($GLOBALS['__test_options']['hci_tech_log']);
+}
+
+/** مثل WooCommerce: WC_Data_Exception با کد خطا (مثلاً product_invalid_sku). */
+class WC_Data_Exception extends Exception {
+    protected string $error_code;
+    public function __construct(string $code, string $message, int $http_status_code = 400, array $data = array()) {
+        $this->error_code = $code;
+        parent::__construct($message, $http_status_code);
+    }
+    public function getErrorCode(): string { return $this->error_code; }
 }
 
 class WC_Product {
@@ -729,7 +745,21 @@ class WC_Product {
     public function get_name(): string { return $this->data['name']; }
     public function set_short_description(string $v): void { $this->data['short_description'] = $v; }
     public function get_short_description(): string { return $this->data['short_description']; }
-    public function set_sku(string $v): void { $this->data['sku'] = $v; }
+    /**
+     * وفادار به WC_Product::set_sku() در ووکامرس ۱۰: SKU غیرخالی که محصول/تنوع
+     * *دیگری* (غیرحذف‌شده) دارد ⇒ WC_Data_Exception «Invalid or duplicated SKU.»
+     * (با $GLOBALS['__fake_wc_enforce_unique_sku']=false خاموش می‌شود).
+     */
+    public function set_sku(string $v): void {
+        $enforce = $GLOBALS['__fake_wc_enforce_unique_sku'] ?? true;
+        if ($enforce && $v !== '') {
+            $other = (int) ($GLOBALS['__fake_wc_sku_index'][$v] ?? 0);
+            if ($other > 0 && $other !== $this->id && isset($GLOBALS['__fake_wc_products'][$other])) {
+                throw new WC_Data_Exception('product_invalid_sku', 'Invalid or duplicated SKU.', 400);
+            }
+        }
+        $this->data['sku'] = $v;
+    }
     public function get_sku(): string { return $this->data['sku']; }
     public function set_regular_price(string $v): void { $this->data['regular_price'] = $v; }
     public function get_regular_price(): string { return $this->data['regular_price']; }
@@ -866,6 +896,27 @@ function get_terms($args = array()) {
     return $out;
 }
 
+/** شناسه‌ی محصولاتی که در این ترم هستند (بدون توجه به وضعیت انتشار، مثل get_objects_in_term واقعی). */
+function get_objects_in_term($term_ids, $taxonomies = '', $args = array()) {
+    $ids = array_map('intval', (array) $term_ids);
+    $out = array();
+    foreach ($GLOBALS['__fake_wc_products'] as $pid => $p) {
+        if (array_intersect($ids, array_map('intval', (array) ($p['data']['category_ids'] ?? array())))) {
+            $out[] = (int) $pid;
+        }
+    }
+    return $out;
+}
+
+function wp_delete_term(int $term_id, string $taxonomy, $args = array()) {
+    if (isset($GLOBALS['__fake_wc_terms'][$taxonomy][$term_id])) {
+        unset($GLOBALS['__fake_wc_terms'][$taxonomy][$term_id]);
+        $GLOBALS['__fake_deleted_terms'][] = $term_id;
+        return true;
+    }
+    return false;
+}
+
 function wp_insert_term(string $term, string $taxonomy = '', array $args = array()) {
     if (in_array($term, $GLOBALS['__fake_wp_insert_term_fail'] ?? array(), true)) {
         return new WP_Error('db_insert_error', 'شبیه‌سازی خطای ساخت دسته');
@@ -890,6 +941,21 @@ function wp_insert_term(string $term, string $taxonomy = '', array $args = array
 }
 
 function get_posts(array $args = array()) {
+    // کاربران یک تصویر: محصولاتی که تصویر شاخص یا گالری‌شان آن است (meta_query _thumbnail_id / _product_image_gallery).
+    if (!empty($args['meta_query'])) {
+        $needle = 0;
+        foreach ((array) $args['meta_query'] as $q) {
+            if (is_array($q) && isset($q['value'])) { $needle = (int) $q['value']; break; }
+            if (is_array($q)) { foreach ($q as $qq) { if (is_array($qq) && isset($qq['value'])) { $needle = (int) $qq['value']; break 2; } } }
+        }
+        $out = array();
+        foreach ($GLOBALS['__fake_wc_products'] as $pid => $p) {
+            if ((int) ($p['data']['image_id'] ?? 0) === $needle || in_array($needle, array_map('intval', (array) ($p['data']['gallery_image_ids'] ?? array())), true)) {
+                $out[] = (int) $pid;
+            }
+        }
+        return $out;
+    }
     if (($args['post_type'] ?? '') === 'attachment' && !empty($args['meta_key']) && array_key_exists('meta_value', $args)) {
         $matches = array();
         foreach ($GLOBALS['__fake_postmeta'] as $post_id => $meta) {
@@ -922,6 +988,19 @@ function get_users(array $args = array()): array {
 
 function wp_delete_post(int $post_id, bool $force_delete = false) {
     if (isset($GLOBALS['__fake_wc_products'][$post_id])) {
+        $sku = (string) ($GLOBALS['__fake_wc_products'][$post_id]['data']['sku'] ?? '');
+        if ($sku !== '' && ($GLOBALS['__fake_wc_sku_index'][$sku] ?? 0) === $post_id) {
+            unset($GLOBALS['__fake_wc_sku_index'][$sku]);
+        }
+        $GLOBALS['__fake_deleted_posts'][] = $post_id;
+        // مثل ووکامرس واقعی: حذف قطعی والد، تنوع‌هایش را هم حذف می‌کند.
+        if (($GLOBALS['__fake_wc_products'][$post_id]['type'] ?? '') === 'variable') {
+            foreach ($GLOBALS['__fake_wc_products'] as $cid => $c) {
+                if ($c['type'] === 'variation' && (int) ($c['data']['parent_id'] ?? 0) === $post_id) {
+                    wp_delete_post((int) $cid, true);
+                }
+            }
+        }
         unset($GLOBALS['__fake_wc_products'][$post_id]);
         unset($GLOBALS['__fake_postmeta'][$post_id]);
         return true;
@@ -931,6 +1010,7 @@ function wp_delete_post(int $post_id, bool $force_delete = false) {
 
 function wp_delete_attachment(int $post_id, bool $force_delete = false) {
     if (isset($GLOBALS['__fake_postmeta'][$post_id])) {
+        $GLOBALS['__fake_deleted_attachments'][] = $post_id;
         unset($GLOBALS['__fake_postmeta'][$post_id]);
         return true;
     }
@@ -1051,6 +1131,7 @@ require_once HMW_REPO_ROOT . '/includes/class-hmw-sites.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-source-api.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-rest-api.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-admin.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-log.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-db.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-connection.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-source-client.php';

@@ -20,6 +20,7 @@ if (!defined('HCI_DEFAULT_SOURCE_URL')) define('HCI_DEFAULT_SOURCE_URL', 'https:
 if (!defined('HCI_DIR')) define('HCI_DIR', plugin_dir_path(__FILE__));
 if (!defined('HCI_URL')) define('HCI_URL', plugin_dir_url(__FILE__));
 
+require_once HCI_DIR . 'includes/class-hci-log.php';
 require_once HCI_DIR . 'includes/class-hci-db.php';
 require_once HCI_DIR . 'includes/class-hci-connection.php';
 require_once HCI_DIR . 'includes/class-hci-source-client.php';

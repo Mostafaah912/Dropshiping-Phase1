@@ -66,10 +66,9 @@ $row = ii_run(901, ii_payload(array('sku' => 'hmp-901', 'product_type' => 'varia
     array('variation_id' => 2, 'attributes' => array(array('name' => 'رنگ', 'option' => 'آبی')), 'price' => null, 'stock_quantity' => 3.0, 'stock_status' => 'instock', 'sku' => null),
 ))));
 test_assert($row['import_status'] === HCI_DB::STATUS_PARTIAL && strpos((string) $row['error_message'], 'قیمت') !== false, 'تنوع بدون قیمت ⇒ partial با پیام قیمت');
-test_assert(count(ii_variations()) === 1, 'فقط تنوع قیمت‌دار ساخته شد؛ تنوع بدون قیمت با قیمت ۰ ساخته نشد');
-foreach (ii_variations() as $v) {
-    test_assert($v['data']['regular_price'] !== '0' && $v['data']['regular_price'] !== '', 'قیمت تنوع ساخته‌شده واقعی است');
-}
+// رفتار عمداً عوض شد (کار ۳ مرحله ۵): ورود محصول متغیر «همه یا هیچ» است. قبلاً فقط تنوع قیمت‌دار می‌ماند و
+// والدِ ناقص در فروشگاه می‌ماند؛ حالا هیچ محصول/تنوع ناقصی نمی‌ماند و ردیف «ناقص» با dest خالی باقی می‌ماند.
+test_assert(count(ii_variations()) === 0 && empty($row['dest_product_id']), 'تنوع بدون قیمت ⇒ همه یا هیچ: نه والد نه تنوع ناقصی در فروشگاه نمانده و تنوع با قیمت ۰ هم ساخته نشد');
 
 ii_reset();
 $row = ii_run(902, ii_payload(array('sku' => 'hmp-902')));

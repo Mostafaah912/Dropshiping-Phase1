@@ -215,6 +215,7 @@ final class HCI_Products {
 
     private static function render_shell_start(): void {
         echo '<div class="wrap"><h1>محصولات هی‌مد</h1>';
+        HCI_Admin::render_cleanup_notice();
     }
 
     private static function render_shell_end(): void {
@@ -898,6 +899,7 @@ final class HCI_Products {
 
         $selection = get_transient(self::selection_key());
         echo '<div class="wrap"><h1>بازبینی و Import</h1>';
+        HCI_Admin::render_cleanup_notice();
         self::render_repair_box();
 
         if (!is_array($selection) || !$selection) {

@@ -17,6 +17,24 @@ final class HCI_Import {
 
     // ردیفی که همین الان این درخواست پردازشش می‌کند (برای ضربان قفل).
     private static int $heartbeat_id = 0;
+
+    // ورود محصول متغیر «همه یا هیچ» است: اگر بعد از این تعداد تلاش خودکار هنوز
+    // همه‌ی تنوع‌ها ساخته نشده باشند، هرچه همین اجرا ساخته پاک می‌شود.
+    private const VARIATION_ATTEMPTS = 2;
+    private const CLEANUP_DONE_OPTION = 'hci_incomplete_cleanup_done';
+    private const CLEANUP_RESULT_OPTION = 'hci_incomplete_cleanup_result';
+    private const CLEANUP_BATCH = 25;
+
+    /**
+     * آنچه فقط همین اجرای ورود ساخته (تصویر تازه‌دانلودشده، دسته‌ی تازه‌ساخته، تنوع تازه)
+     * تا در صورت شکست فقط همین‌ها پاک شود، نه چیزی که از قبل در فروشگاه بوده.
+     * @var array{images:int[],terms:int[],variations:int[]}
+     */
+    private static array $run = array('images' => array(), 'terms' => array(), 'variations' => array());
+
+    private static function reset_run(): void {
+        self::$run = array('images' => array(), 'terms' => array(), 'variations' => array());
+    }
     private const IMAGE_TIMEOUT_SECONDS = 20;
 
     private static function heartbeat(): void {
@@ -36,6 +54,7 @@ final class HCI_Import {
         add_action('wp_trash_post', array(__CLASS__, 'on_post_removed'));
         add_action('before_delete_post', array(__CLASS__, 'on_post_removed'));
         add_action('untrashed_post', array(__CLASS__, 'on_post_restored'));
+        add_action('admin_init', array(__CLASS__, 'maybe_cleanup_incomplete_products'));
     }
 
     public static function on_post_removed($post_id): void {
@@ -347,6 +366,7 @@ final class HCI_Import {
                     continue;
                 }
                 $term_id = (int) $inserted['term_id'];
+                self::$run['terms'][] = $term_id;
             }
 
             if ($source_id > 0) {
@@ -449,6 +469,7 @@ final class HCI_Import {
         // پلاگین دانلود کرده — تا گزینه اختیاری حذف محصولات/تصاویر فقط
         // همین‌ها را پاک کند، نه تصویری که کارمند دستی در رسانه آپلود کرده.
         update_post_meta((int) $attachment_id, self::IMAGE_META_KEY, 1);
+        self::$run['images'][] = (int) $attachment_id;
         return (int) $attachment_id;
     }
 
@@ -541,6 +562,7 @@ final class HCI_Import {
 
     private static function process_claimed_row_inner(int $source_product_id): array {
         $t0 = microtime(true);
+        self::reset_run();
         self::log_step($source_product_id, 'claimed', $t0, $t0);
 
         $row = HCI_DB::get_map_row($source_product_id);
@@ -583,8 +605,11 @@ final class HCI_Import {
         $payload = $fresh['payload'];
         self::heartbeat();
 
+        $is_new_parent = false;
+        $created_parent_id = 0;
         try {
             $product = $existing_dest_id > 0 ? wc_get_product($existing_dest_id) : false;
+            $is_new_parent = !$product;
             if (!$product) {
                 $product = ($product_type === 'variable') ? new WC_Product_Variable() : new WC_Product_Simple();
             }
@@ -620,6 +645,9 @@ final class HCI_Import {
                 : self::save_simple_product($product, $payload, $dest_sku, $simple_price_missing);
             self::log_step($source_product_id, 'save', $t_save, $t0);
             self::heartbeat();
+            if ($is_new_parent) {
+                $created_parent_id = $parent_id;
+            }
 
             // برای دکمه «ریست داده‌ها»: محصولی که این پلاگین می‌سازد (حتی اگر
             // بعداً Partial/Error بماند) باید همیشه قابل شناسایی باشد تا
@@ -634,7 +662,11 @@ final class HCI_Import {
             $variation_problem = null;
             if ($product_type === 'variable') {
                 $t_var = microtime(true);
-                $summary = self::save_variations($parent_id, $source_product_id, (array) ($payload['variations'] ?? array()));
+                $summary = self::build_variations($parent_id, $source_product_id, $payload, $dest_sku);
+                if ($is_new_parent && self::variations_incomplete($summary)) {
+                    // همه یا هیچ: محصول تازه‌ساخته‌شده با تنوع ناقص در فروشگاه نمی‌ماند.
+                    return self::roll_back_new_product($parent_id, $source_product_id, self::incomplete_variations_message($summary), $summary);
+                }
                 self::refresh_variable_parent($parent_id, $summary['ids']);
                 self::log_step($source_product_id, 'variations', $t_var, $t0);
                 $variation_problem = self::variation_problem_message($summary);
@@ -668,10 +700,230 @@ final class HCI_Import {
             self::log_step($source_product_id, 'done', microtime(true), $t0);
             return $result;
         } catch (Throwable $e) {
-            $result = array('import_status' => HCI_DB::STATUS_ERROR, 'error_message' => $e->getMessage());
+            HCI_Log::add('import_exception', array(
+                'source_product_id' => $source_product_id,
+                'class' => get_class($e),
+                'code' => method_exists($e, 'getErrorCode') ? $e->getErrorCode() : $e->getCode(),
+                'message' => $e->getMessage(),
+                'file' => basename($e->getFile()) . ':' . $e->getLine(),
+            ));
+            $generic = 'ورود این محصول با مشکل روبه‌رو شد. دوباره تلاش کنید و اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.';
+            if ($product_type === 'variable' && $created_parent_id > 0) {
+                return self::roll_back_new_product($created_parent_id, $source_product_id, $generic, null);
+            }
+            $result = array('import_status' => HCI_DB::STATUS_ERROR, 'error_message' => $generic);
             HCI_DB::save_import_result($source_product_id, $result);
             return $result;
         }
+    }
+
+    // =========================================================================
+    // همه یا هیچ: برگرداندن محصول متغیرِ ناقص
+    // =========================================================================
+
+    /** @param array<string,mixed> $payload */
+    private static function build_variations(int $parent_id, int $source_product_id, array $payload, ?string $parent_dest_sku): array {
+        $variations = (array) ($payload['variations'] ?? array());
+        $no_sku = array();
+        $attempt = 0;
+        do {
+            $attempt++;
+            $summary = self::save_variations($parent_id, $source_product_id, $variations, $parent_dest_sku, $no_sku);
+            foreach ($summary['sku_failed_ids'] as $variation_id) {
+                $no_sku[(int) $variation_id] = true; // کد تکراری مانع نشود؛ تنوع بدون کد ساخته می‌شود.
+            }
+            $retry = $summary['failed'] > 0 && $attempt < self::VARIATION_ATTEMPTS;
+            if ($retry) {
+                HCI_Log::add('variation_retry', array('source_product_id' => $source_product_id, 'attempt' => $attempt, 'failed' => $summary['failed']));
+            }
+        } while ($retry);
+        $summary['attempts'] = $attempt;
+        return $summary;
+    }
+
+    private static function variations_incomplete(array $summary): bool {
+        return $summary['total'] === 0 || count($summary['ids']) < $summary['total'] || $summary['failed'] > 0 || $summary['no_price'] > 0;
+    }
+
+    private static function incomplete_variations_message(array $summary): string {
+        if ($summary['no_price'] > 0) {
+            return 'قیمت بعضی تنوع‌های این محصول در هی‌مد مشخص نیست؛ برای همین محصول به فروشگاه شما اضافه نشد.';
+        }
+        if ($summary['total'] === 0) {
+            return 'برای این محصول در هی‌مد هیچ تنوعی پیدا نشد؛ برای همین به فروشگاه شما اضافه نشد.';
+        }
+        return 'بعضی تنوع‌های این محصول ساخته نشد؛ برای همین محصول به فروشگاه شما اضافه نشد. دوباره تلاش کنید.';
+    }
+
+    /**
+     * فقط چیزی را پاک می‌کند که همین اجرا ساخته: محصول والد و تنوع‌هایش، تصویرهای تازه‌دانلودشده
+     * که جای دیگری استفاده نمی‌شوند، و دسته‌های تازه‌ساخته که محصول دیگری ندارند. ردیف محصول در
+     * فهرست پلاگین با وضعیت «ناقص» می‌ماند (و شناسه‌ی محصول پاک‌شده از آن برداشته می‌شود).
+     */
+    private static function roll_back_new_product(int $parent_id, int $source_product_id, string $message, ?array $summary): array {
+        $counts = self::delete_created_artifacts($parent_id, $source_product_id);
+        HCI_Log::add('variable_import_rolled_back', array(
+            'source_product_id' => $source_product_id,
+            'deleted' => $counts,
+            'summary' => $summary === null ? null : array(
+                'total' => $summary['total'], 'created_or_kept' => count($summary['ids']), 'failed' => $summary['failed'],
+                'no_price' => $summary['no_price'], 'attempts' => $summary['attempts'] ?? 1,
+            ),
+        ));
+        $result = array(
+            'dest_product_id' => null,
+            'dest_sku' => null,
+            'import_status' => HCI_DB::STATUS_PARTIAL,
+            'error_message' => $message,
+        );
+        HCI_DB::save_import_result($source_product_id, $result);
+        return $result;
+    }
+
+    /** @return array{variations:int,images:int,terms:int} */
+    private static function delete_created_artifacts(int $parent_id, int $source_product_id): array {
+        $counts = array('variations' => 0, 'images' => 0, 'terms' => 0);
+
+        $variation_ids = array_map('intval', self::$run['variations']);
+        foreach (HCI_DB::get_variation_rows($source_product_id) as $row) {
+            if (!empty($row['dest_variation_id'])) {
+                $variation_ids[] = (int) $row['dest_variation_id'];
+            }
+        }
+        $variation_ids = array_values(array_unique(array_filter($variation_ids)));
+
+        // اول ردیف تنوع‌ها: وگرنه هوک حذف، آن‌ها را «حذف‌شده توسط مشتری» ثبت می‌کرد.
+        HCI_DB::delete_variation_rows($source_product_id);
+        foreach ($variation_ids as $variation_id) {
+            if (wp_delete_post($variation_id, true)) {
+                $counts['variations']++;
+            }
+        }
+        wp_delete_post($parent_id, true);
+
+        foreach (array_values(array_unique(self::$run['images'])) as $image_id) {
+            if (!self::image_used_by_a_product((int) $image_id) && wp_delete_attachment((int) $image_id, true)) {
+                $counts['images']++;
+            }
+        }
+        foreach (array_reverse(array_values(array_unique(self::$run['terms']))) as $term_id) {
+            if (!self::category_in_use((int) $term_id) && !is_wp_error(wp_delete_term((int) $term_id, 'product_cat'))) {
+                $counts['terms']++;
+            }
+        }
+        return $counts;
+    }
+
+    /** آیا هنوز محصول (یا تنوعی) این تصویر را به‌عنوان تصویر اصلی یا گالری دارد؟ */
+    private static function image_used_by_a_product(int $attachment_id): bool {
+        $candidates = (array) get_posts(array(
+            'post_type' => array('product', 'product_variation'),
+            'post_status' => 'any',
+            'fields' => 'ids',
+            'posts_per_page' => -1,
+            'meta_query' => array(
+                'relation' => 'OR',
+                array('key' => '_thumbnail_id', 'value' => $attachment_id),
+                array('key' => '_product_image_gallery', 'value' => (string) $attachment_id, 'compare' => 'LIKE'),
+            ),
+        ));
+        foreach ($candidates as $post_id) {
+            $item = wc_get_product((int) $post_id);
+            if (!$item) {
+                continue;
+            }
+            if ((int) $item->get_image_id() === $attachment_id || in_array($attachment_id, array_map('intval', (array) $item->get_gallery_image_ids()), true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static function category_in_use(int $term_id): bool {
+        if (function_exists('get_objects_in_term')) {
+            $objects = get_objects_in_term(array($term_id), 'product_cat');
+            if (!is_wp_error($objects) && !empty($objects)) {
+                return true;
+            }
+        }
+        $children = get_terms(array('taxonomy' => 'product_cat', 'hide_empty' => false, 'parent' => $term_id, 'fields' => 'ids', 'number' => 1));
+        return is_array($children) && !empty($children);
+    }
+
+    // =========================================================================
+    // مهاجرت یک‌باره: محصولات ناقصِ مانده از نسخه‌های قبلی
+    // =========================================================================
+
+    /**
+     * فقط محصولاتی پاک می‌شوند که هم‌زمان (الف) متای _hci_source_product_id دارند، (ب) ردیفشان در
+     * جدول ردیابی «ناقص» است، (ج) پیش‌نویس‌اند، و (د) متغیرند. محصول منتشرشده یا بدون این متا
+     * هرگز لمس نمی‌شود. هر بار حداکثر CLEANUP_BATCH محصول؛ تا تمام نشود در بازدید بعدی ادامه می‌یابد.
+     */
+    public static function maybe_cleanup_incomplete_products(): void {
+        if ((string) get_option(self::CLEANUP_DONE_OPTION, '') === '1' || !function_exists('wc_get_product')) {
+            return;
+        }
+        $deleted = self::cleanup_incomplete_variable_products(self::CLEANUP_BATCH);
+        if ($deleted['remaining'] === 0) {
+            update_option(self::CLEANUP_DONE_OPTION, '1', false);
+        }
+        if ($deleted['products'] > 0) {
+            $previous = get_option(self::CLEANUP_RESULT_OPTION, array());
+            $total = $deleted['products'] + (is_array($previous) ? (int) ($previous['products'] ?? 0) : 0);
+            update_option(self::CLEANUP_RESULT_OPTION, array('products' => $total), false);
+        }
+    }
+
+    /** پیام یک‌بارمصرف برای مدیر («۳ محصول ناقص برداشته شد»)؛ بعد از خواندن پاک می‌شود. */
+    public static function pop_cleanup_notice(): ?string {
+        $result = get_option(self::CLEANUP_RESULT_OPTION, array());
+        if (!is_array($result) || (int) ($result['products'] ?? 0) <= 0) {
+            return null;
+        }
+        delete_option(self::CLEANUP_RESULT_OPTION);
+        return HCI_Sync::to_persian_digits((string) (int) $result['products']) . ' محصول ناقص که به‌صورت پیش‌نویس در فروشگاه شما مانده بود پاک شد. این محصول‌ها در فهرست هی‌مد با وضعیت «ناقص» هستند و می‌توانید با «تلاش مجدد» دوباره واردشان کنید.';
+    }
+
+    /** @return array{products:int,remaining:int} */
+    public static function cleanup_incomplete_variable_products(int $limit): array {
+        $deleted = 0;
+        $remaining = 0;
+        foreach (HCI_DB::get_partial_parent_rows_with_product() as $row) {
+            $dest_id = (int) $row['dest_product_id'];
+            $source_id = (int) $row['source_product_id'];
+            $product = wc_get_product($dest_id);
+            if (!$product || $product->get_type() !== 'variable') {
+                continue;
+            }
+            if ((int) get_post_meta($dest_id, self::SOURCE_PRODUCT_META_KEY, true) !== $source_id) {
+                continue; // (الف) متای محصول باید با همین ردیف بخواند
+            }
+            if (get_post_status($dest_id) !== 'draft') {
+                continue; // (ج) منتشرشده یا هر وضعیت دیگر لمس نمی‌شود
+            }
+            if ($deleted >= $limit) {
+                $remaining++;
+                continue;
+            }
+            // تصویرهای همین محصول که خودِ پلاگین دانلود کرده و جای دیگری استفاده نمی‌شوند.
+            self::reset_run();
+            foreach (array_merge(array($product->get_image_id()), (array) $product->get_gallery_image_ids()) as $image_id) {
+                if ((int) $image_id > 0 && get_post_meta((int) $image_id, self::IMAGE_META_KEY, true)) {
+                    self::$run['images'][] = (int) $image_id;
+                }
+            }
+            $counts = self::delete_created_artifacts($dest_id, $source_id);
+            HCI_DB::save_import_result($source_id, array(
+                'dest_product_id' => null,
+                'dest_sku' => null,
+                'import_status' => HCI_DB::STATUS_PARTIAL,
+                'error_message' => 'این محصول ناقص بود و از فروشگاه شما برداشته شد. دوباره تلاش کنید.',
+            ));
+            HCI_Log::add('incomplete_product_cleaned', array('source_product_id' => $source_id, 'dest_product_id' => $dest_id, 'deleted' => $counts));
+            $deleted++;
+        }
+        self::reset_run();
+        return array('products' => $deleted, 'remaining' => $remaining);
     }
 
     /**
@@ -817,10 +1069,12 @@ final class HCI_Import {
     }
 
     /**
-     * @return array{ids:int[],total:int,failed:int,unknown_stock:int}
+     * @param array<int,bool> $no_sku تنوع‌هایی که تلاش قبلی‌شان به‌خاطر کد (SKU) تکراری خطا داد.
+     * @return array{ids:int[],total:int,failed:int,unknown_stock:int,no_price:int,failed_labels:string[],sku_failed_ids:int[]}
      */
-    private static function save_variations(int $parent_id, int $parent_source_id, array $variations): array {
-        $summary = array('ids' => array(), 'total' => 0, 'failed' => 0, 'unknown_stock' => 0, 'no_price' => 0, 'failed_labels' => array());
+    private static function save_variations(int $parent_id, int $parent_source_id, array $variations, ?string $parent_dest_sku = null, array $no_sku = array()): array {
+        $summary = array('ids' => array(), 'total' => 0, 'failed' => 0, 'unknown_stock' => 0, 'no_price' => 0, 'failed_labels' => array(), 'sku_failed_ids' => array());
+        $used_skus = array();
 
         foreach ($variations as $variation_payload) {
             $source_variation_id = (int) ($variation_payload['variation_id'] ?? 0);
@@ -872,17 +1126,30 @@ final class HCI_Import {
                 }
                 self::apply_stock($variation_product, $stock_quantity, $stock_status, false);
 
-                // SKU مشترک Parent هرگز روی Variation کپی نمی‌شود: فقط اگر خودِ
-                // این Variation در منبع SKU مجزا داشت تبدیل و ست می‌شود.
+                // SKU تنوع فقط وقتی ست می‌شود که واقعاً مال خودِ این تنوع باشد. ووکامرس مبدا در REST برای
+                // تنوعِ بدون SKU، SKU والد را برمی‌گرداند؛ ست‌کردنش در مقصد با SKU والد (که قبلاً ذخیره شده)
+                // تکراری است و ووکامرس «Invalid or duplicated SKU» می‌دهد (علت ریشه‌ای ناقص ماندن تنوع‌ها).
                 $source_variation_sku = $variation_payload['sku'] ?? null;
                 $dest_variation_sku = self::transform_sku($source_variation_sku);
+                $skip_reason = self::variation_sku_skip_reason($dest_variation_sku, $parent_dest_sku, $dest_variation_id, $used_skus, isset($no_sku[$source_variation_id]));
+                if ($skip_reason !== null) {
+                    HCI_Log::add('variation_sku_skipped', array(
+                        'source_product_id' => $parent_source_id, 'variation_id' => $source_variation_id,
+                        'sku' => $dest_variation_sku, 'reason' => $skip_reason,
+                    ));
+                    $dest_variation_sku = null;
+                }
                 if ($dest_variation_sku !== null) {
                     $variation_product->set_sku($dest_variation_sku);
+                    $used_skus[$dest_variation_sku] = true;
                 }
 
                 $saved_dest_variation_id = (int) $variation_product->save();
                 if ($saved_dest_variation_id <= 0) {
                     throw new RuntimeException('variation save returned no id');
+                }
+                if (!$existing_product) {
+                    self::$run['variations'][] = $saved_dest_variation_id;
                 }
 
                 HCI_DB::upsert_variation_map(
@@ -897,11 +1164,50 @@ final class HCI_Import {
             } catch (Throwable $e) {
                 $summary['failed']++;
                 $summary['failed_labels'][] = self::variation_label($variation_payload);
-                error_log('[HCI Import] variation ' . $source_variation_id . ' failed: ' . $e->getMessage());
+                $code = method_exists($e, 'getErrorCode') ? $e->getErrorCode() : (string) $e->getCode();
+                if ($code === 'product_invalid_sku') {
+                    $summary['sku_failed_ids'][] = $source_variation_id;
+                }
+                // علت واقعی هر تنوع در گزارش فنی ثبت می‌شود؛ مشتری فقط جمله‌ی ساده می‌بیند.
+                HCI_Log::add('variation_failed', array(
+                    'source_product_id' => $parent_source_id,
+                    'variation_id' => $source_variation_id,
+                    'label' => self::variation_label($variation_payload),
+                    'sku' => $variation_payload['sku'] ?? null,
+                    'class' => get_class($e),
+                    'code' => $code,
+                    'message' => $e->getMessage(),
+                ));
             }
         }
 
         return $summary;
+    }
+
+    /**
+     * چرا SKU این تنوع نباید ست شود (یا null اگر می‌شود ست کرد).
+     * @param array<string,bool> $used_skus SKUهای ست‌شده‌ی تنوع‌های همین محصول در همین اجرا
+     */
+    private static function variation_sku_skip_reason(?string $sku, ?string $parent_dest_sku, int $own_dest_id, array $used_skus, bool $previously_failed): ?string {
+        if ($sku === null) {
+            return null;
+        }
+        if ($previously_failed) {
+            return 'retry_without_sku';
+        }
+        if ($parent_dest_sku !== null && $sku === $parent_dest_sku) {
+            return 'same_as_parent';
+        }
+        if (isset($used_skus[$sku])) {
+            return 'duplicate_in_product';
+        }
+        if (function_exists('wc_get_product_id_by_sku')) {
+            $owner = (int) wc_get_product_id_by_sku($sku);
+            if ($owner > 0 && $owner !== $own_dest_id) {
+                return 'used_by_other_product';
+            }
+        }
+        return null;
     }
 
     private static function variation_label(array $variation_payload): string {

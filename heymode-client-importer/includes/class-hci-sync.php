@@ -20,6 +20,10 @@ final class HCI_Sync {
     private const HISTORY_OPTION = 'hci_sync_history';
     private const HISTORY_LIMIT = 30;
     private const TIMEZONE = 'Asia/Tehran';
+    /** ساعت بروزرسانی روزانه (تهران) و ساعت/روز هفته‌ی بررسی کامل (روز هفته به‌صورت ISO: ۱ دوشنبه … ۵ جمعه … ۷ یکشنبه). صفحه‌ی آموزش هم از همین‌ها می‌خواند. */
+    public const DAILY_HOUR = 6;
+    public const RECONCILE_HOUR = 7;
+    public const RECONCILE_WEEKDAY = 5;
     // فقط برای نمایش «در حال بروزرسانی…» در صفحه؛ منطق اجرا و زمان‌بندی از آن استفاده نمی‌کند.
     private const RUNNING_TRANSIENT = 'hci_sync_running';
     private const RUNNING_TTL = 15 * MINUTE_IN_SECONDS;
@@ -41,9 +45,9 @@ final class HCI_Sync {
     public static function next_slot_timestamp(?int $now = null): int {
         $tz = new DateTimeZone(self::TIMEZONE);
         $current = (new DateTimeImmutable('@' . ($now ?? time())))->setTimezone($tz);
-        $next = $current->setTime(6, 0, 0);
+        $next = $current->setTime(self::DAILY_HOUR, 0, 0);
         if ($next <= $current) {
-            $next = $next->modify('+1 day')->setTime(6, 0, 0);
+            $next = $next->modify('+1 day')->setTime(self::DAILY_HOUR, 0, 0);
         }
         return $next->getTimestamp();
     }
@@ -75,11 +79,11 @@ final class HCI_Sync {
     public static function next_reconcile_timestamp(?int $now = null): int {
         $tz = new DateTimeZone(self::TIMEZONE);
         $current = (new DateTimeImmutable('@' . ($now ?? time())))->setTimezone($tz);
-        $candidate = $current->setTime(7, 0, 0)->modify('+' . ((5 - (int) $current->format('N') + 7) % 7) . ' days');
+        $candidate = $current->setTime(self::RECONCILE_HOUR, 0, 0)->modify('+' . ((self::RECONCILE_WEEKDAY - (int) $current->format('N') + 7) % 7) . ' days');
         if ($candidate <= $current) {
             $candidate = $candidate->modify('+7 days');
         }
-        return $candidate->setTime(7, 0, 0)->getTimestamp();
+        return $candidate->setTime(self::RECONCILE_HOUR, 0, 0)->getTimestamp();
     }
 
     public static function run_scheduled_reconcile(?int $now = null): array {
@@ -433,7 +437,7 @@ final class HCI_Sync {
         $view = self::status_view($summary, $last_ts ?: null, $next_run ? (int) $next_run : null, $running);
         $status_icons = array('ok' => 'check_circle', 'busy' => 'sync', 'warn' => 'warning', 'idle' => 'schedule');
 
-        HCI_UI::page_open('بروزرسانی قیمت و موجودی', 'قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید، خودکار با هی‌مد یکی می‌ماند.', 'sync');
+        HCI_UI::page_open('بروزرسانی قیمت و موجودی', 'قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید، خودکار با هی‌مد یکی می‌ماند.', 'sync', '', 'sync');
         HCI_Admin::render_cleanup_notice();
 
         if ($blocked) {
@@ -488,7 +492,7 @@ final class HCI_Sync {
 
         <section class="hci-panel" aria-labelledby="hci-how-title">
             <div class="hci-panel__head" style="margin-bottom:12px"><h2 class="hci-panel__title" id="hci-how-title"><?php echo HCI_UI::icon('info'); ?>بروزرسانی چه کار می‌کند؟</h2></div>
-            <p>هر روز صبح ساعت ۶، قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید با هی‌مد یکی می‌شود. نام، عکس و توضیحات محصول هرگز تغییر نمی‌کند. اگر محصولی در هی‌مد تمام شود یا حذف شود، در سایت شما «ناموجود» می‌شود و پاک نمی‌شود.</p>
+            <p>هر روز صبح ساعت <?php echo esc_html(HCI_UI::digits((string) self::DAILY_HOUR)); ?>، قیمت و موجودی محصولاتی که از هی‌مد وارد کرده‌اید با هی‌مد یکی می‌شود. نام، عکس و توضیحات محصول هرگز تغییر نمی‌کند. اگر محصولی در هی‌مد تمام شود یا حذف شود، در سایت شما «ناموجود» می‌شود و پاک نمی‌شود.</p>
             <?php $manual_count = HCI_Manual::count(); ?>
             <div class="hci-note hci-note--warn hci-note--inline" style="margin-bottom:0"><?php echo HCI_UI::icon('notifications_active'); ?><div><strong>نکته مهم:</strong>
                 <?php if (HCI_Manual::is_keep()) : ?>
@@ -534,7 +538,7 @@ final class HCI_Sync {
                         <h3>بررسی کامل همه‌ی محصولات</h3>
                         <p><strong>چه موقع لازم است؟</strong> وقتی حس می‌کنید قیمت یا موجودی جایی درست نیست.</p>
                         <p><strong>چه کار می‌کند؟</strong> قیمت و موجودی همه‌ی محصولات واردشده را یک‌بار دیگر با هی‌مد مقایسه و درست می‌کند.</p>
-                        <p><strong>چقدر طول می‌کشد؟</strong> چند دقیقه. صفحه را نبندید یا بعداً برگردید. این بررسی خودکار هم هر هفته جمعه‌ها انجام می‌شود.</p>
+                        <p><strong>چقدر طول می‌کشد؟</strong> چند دقیقه. صفحه را نبندید یا بعداً برگردید. این بررسی خودکار هم هر هفته <?php echo esc_html(HCI_UI::weekday_plural(self::RECONCILE_WEEKDAY)); ?> انجام می‌شود.</p>
                         <span id="hci-reconcile-msg" class="hci-help" role="status"></span>
                     </div>
                     <input type="hidden" name="action" value="hci_reconcile_now">

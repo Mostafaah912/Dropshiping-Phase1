@@ -142,7 +142,12 @@ final class HCI_Connection {
 
     /** متن ساده‌ی صفحه‌ی اتصال. */
     public static function describe(): array {
-        switch (self::status()) {
+        return self::describe_status(self::status());
+    }
+
+    /** متن ساده‌ی یک وضعیت مشخص (صفحه‌ی اتصال و درس آموزش از همین استفاده می‌کنند). */
+    public static function describe_status(string $status): array {
+        switch ($status) {
             case self::STATUS_CONNECTED:
                 return array('ok' => true, 'headline' => 'اتصال شما با هی‌مد برقرار است', 'reason' => '');
             case self::STATUS_DISABLED:

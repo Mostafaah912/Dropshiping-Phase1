@@ -27,6 +27,11 @@ final class HCI_Manual {
     public const META_SOURCE_PRICE = '_hci_source_price';
     public const META_SOURCE_ACTIVE = '_hci_source_active';
 
+    /** متن دو انتخاب «اگر خودم قیمت یا موجودی محصولی را تغییر دادم» (صفحه‌ی قیمت‌گذاری و آموزش). */
+    public const LABEL_OVERWRITE = 'در بروزرسانی بعدی دوباره مطابق هی‌مد و فرمول قیمت‌گذاری شود';
+    public const LABEL_KEEP = 'آن محصول را به حال خودش بگذار و بروزرسانی نکن';
+    public const WARN_KEEP = 'محصولی که بروزرسانی نمی‌شود، موجودی هی‌مد را هم دنبال نمی‌کند و ممکن است در هی‌مد تمام شده باشد ولی در سایت شما موجود بماند.';
+
     private const PRICE_PROPS = array('regular_price', 'sale_price');
     private const STOCK_PROPS = array('stock_quantity', 'stock_status', 'manage_stock');
 

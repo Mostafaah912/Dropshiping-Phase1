@@ -4,9 +4,9 @@ defined('ABSPATH') || exit;
 
 final class HCI_Products {
     private const CAPABILITY = 'manage_woocommerce';
-    private const PER_PAGE = 48;
+    public const PER_PAGE = 48;
     public const SELECTION_TRANSIENT_PREFIX = 'hci_selection_';
-    private const SELECTION_TTL = 30 * MINUTE_IN_SECONDS;
+    public const SELECTION_TTL = 30 * MINUTE_IN_SECONDS;
 
     public static function init(): void {
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 20);
@@ -227,7 +227,7 @@ final class HCI_Products {
     }
 
     private static function render_shell_start(): void {
-        HCI_UI::page_open('محصولات هی‌مد');
+        HCI_UI::page_open('محصولات هی‌مد', '', '', '', 'products');
         HCI_Admin::render_cleanup_notice();
     }
 
@@ -1000,7 +1000,7 @@ final class HCI_Products {
         self::guard();
 
         $selection = get_transient(self::selection_key());
-        HCI_UI::page_open('بازبینی و وارد کردن');
+        HCI_UI::page_open('بازبینی و وارد کردن', '', '', '', 'review');
         HCI_Admin::render_cleanup_notice();
         self::render_repair_box();
 

@@ -4,7 +4,7 @@ defined('ABSPATH') || exit;
 
 final class HCI_Source_Client {
     private const PRODUCTS_CACHE_TRANSIENT = 'hci_products_cache';
-    private const PRODUCTS_CACHE_TTL = 10 * MINUTE_IN_SECONDS;
+    public const PRODUCTS_CACHE_TTL = 10 * MINUTE_IN_SECONDS;
     private const MAX_PAGES = 30; // سقف ایمنی (≈۳۰۰۰ محصول) برای جلوگیری از حلقه بی‌پایان روی یک منبع خراب
     private const PARTIAL_STATE_TRANSIENT = 'hci_products_partial_state';
     private const PARTIAL_STATE_TTL = 30 * MINUTE_IN_SECONDS;

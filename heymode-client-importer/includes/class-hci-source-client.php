@@ -84,7 +84,7 @@ final class HCI_Source_Client {
                         'total_pages' => $total_pages,
                         'total_count' => $total_count,
                         'message' => sprintf(
-                            '%s محصول%s دریافت شد، اما به‌خاطر محدودیت نرخ درخواست (Rate Limit) سرور منبع متوقف شد. دوباره روی «بروزرسانی از منبع» بزنید تا از همین‌جا ادامه یابد.',
+                            '%s محصول%s دریافت شد، اما هی‌مد موقتاً تعداد درخواست‌ها را محدود کرد. چند دقیقه بعد دوباره روی «دریافت دوباره از هی‌مد» بزنید تا از همین‌جا ادامه یابد.',
                             number_format(count($items)),
                             $total_count !== null ? ' از مجموع ' . number_format((int) $total_count) : ''
                         ),

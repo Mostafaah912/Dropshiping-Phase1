@@ -42,7 +42,8 @@ final class HCI_Products {
         $fetch = HCI_Source_Client::get_all_products();
         if (!$fetch['success']) {
             self::render_shell_start();
-            echo '<div class="notice notice-error"><p>خطا در دریافت محصولات از منبع: ' . esc_html($fetch['message'] ?? '') . '</p></div>';
+            $why = !empty($fetch['blocked']) ? HCI_Connection::blocked_message() : (!HCI_Connection::is_configured() ? HCI_Connection::unavailable_message() : 'دریافت محصولات از هی‌مد انجام نشد. چند دقیقه بعد دوباره امتحان کنید؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.');
+            echo '<div class="notice notice-error"><p>' . esc_html($why) . '</p></div>';
             self::render_refresh_button();
             self::render_shell_end();
             return;
@@ -92,14 +93,13 @@ final class HCI_Products {
                 echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html((string) $refresh_result['message']) . '</p></div>';
             } elseif (is_array($refresh_result) && !empty($refresh_result['success'])) {
                 echo '<div class="notice notice-success is-dismissible"><p>'
-                    . sprintf('بروزرسانی کامل شد — %s محصول از منبع دریافت شد.', esc_html(HCI_UI::number((int) $refresh_result['count'])))
+                    . sprintf('بروزرسانی کامل شد — %s محصول از هی‌مد دریافت شد.', esc_html(HCI_UI::number((int) $refresh_result['count'])))
                     . '</p></div>';
             } elseif (is_array($refresh_result)) {
-                echo '<div class="notice notice-error is-dismissible"><p>بروزرسانی ناموفق بود'
-                    . ($refresh_result['message'] !== '' ? ': ' . esc_html((string) $refresh_result['message']) : '.')
+                echo '<div class="notice notice-error is-dismissible"><p>دریافت دوباره ناموفق بود. چند دقیقه بعد دوباره امتحان کنید؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.'
                     . '</p></div>';
             } else {
-                echo '<div class="notice notice-success is-dismissible"><p>فهرست محصولات از منبع دوباره دریافت شد.</p></div>';
+                echo '<div class="notice notice-success is-dismissible"><p>فهرست محصولات از هی‌مد دوباره دریافت شد.</p></div>';
             }
         }
 
@@ -226,7 +226,7 @@ final class HCI_Products {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="hci_refresh_products">';
         wp_nonce_field('hci_refresh_products');
-        echo '<button type="submit" class="button">بروزرسانی از منبع</button>';
+        echo '<button type="submit" class="button">دریافت دوباره از هی‌مد</button>';
         echo '</form>';
     }
 
@@ -347,21 +347,21 @@ final class HCI_Products {
         </div>
         <style>
             .hci-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:12px; }
-            .hci-card { border:1px solid #dcdcde; background:#fff; padding:12px; border-radius:4px; position:relative; }
-            .hci-card-image { height:140px; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px; background:#f6f7f7; }
+            .hci-card { border:1px solid #e3e9ee; background:#fff; padding:12px; border-radius:4px; position:relative; }
+            .hci-card-image { height:140px; display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:8px; background:#eff4fa; }
             .hci-card-image img { max-width:100%; max-height:100%; }
-            .hci-card-noimage { color:#8c8f94; font-size:12px; }
+            .hci-card-noimage { color:#5d5f70; font-size:12px; }
             .hci-card-name { font-weight:600; margin-bottom:4px; min-height:38px; }
-            .hci-card-price { color:#2271b1; margin-bottom:8px; }
+            .hci-card-price { color:#3858e9; margin-bottom:8px; }
             .hci-card-actions { display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
-            .hci-card-badge { position:absolute; top:8px; left:8px; background:#d63638; color:#fff; font-size:11px; padding:2px 6px; border-radius:3px; }
-            .hci-card-badge-variable { position:absolute; top:8px; right:8px; background:#2271b1; color:#fff; font-size:11px; padding:2px 6px; border-radius:3px; z-index:2; }
+            .hci-card-badge { position:absolute; top:8px; left:8px; background:#ba1a1a; color:#fff; font-size:11px; padding:2px 6px; border-radius:3px; }
+            .hci-card-badge-variable { position:absolute; top:8px; right:8px; background:#3858e9; color:#fff; font-size:11px; padding:2px 6px; border-radius:3px; z-index:2; }
             .hci-variations-table th, .hci-variations-table td { padding:4px 8px; font-size:12px; }
             .hci-modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:100000; display:flex; align-items:center; justify-content:center; }
             .hci-modal { background:#fff; padding:24px; max-width:640px; width:92%; max-height:85vh; overflow:auto; border-radius:4px; }
             .hci-gallery-item { display:inline-block; position:relative; margin:4px; text-align:center; }
             .hci-gallery-item img { width:80px; height:80px; object-fit:cover; display:block; }
-            .hci-gallery-remove { position:absolute; top:-6px; right:-6px; background:#d63638; color:#fff; border:none; border-radius:50%; width:20px; height:20px; cursor:pointer; }
+            .hci-gallery-remove { position:absolute; top:-6px; right:-6px; background:#ba1a1a; color:#fff; border:none; border-radius:50%; width:20px; height:20px; cursor:pointer; }
         </style>
         <?php
     }
@@ -925,7 +925,7 @@ final class HCI_Products {
             <button type="button" class="button button-primary" id="hci-import-batch">وارد کردن همه</button>
             <strong id="hci-import-counter" style="margin-right:10px"></strong>
         </p>
-        <table class="widefat striped" style="max-width:1200px">
+        <div class="hci-table-wrap"><table class="widefat striped" style="max-width:1200px">
             <thead>
                 <tr>
                     <th>ردیف</th><th>عکس</th><th>نام</th><th>سلسله دسته‌بندی</th><th>قیمت</th><th>توضیح کوتاه</th><th>وضعیت</th><th>عملیات</th>
@@ -976,7 +976,7 @@ final class HCI_Products {
                         <td><?php echo esc_html(implode(' > ', (array) ($entry['category_names'] ?? array()))); ?></td>
                         <td<?php echo $price_display['title'] !== '' ? ' title="' . esc_attr($price_display['title']) . '"' : ''; ?>>
                             <?php echo esc_html($price_display['display']); ?>
-                            <?php if ($price_display['is_range']) : ?><br><span style="font-size:10px;color:#787c82">(چند قیمتی — Hover کنید)</span><?php endif; ?>
+                            <?php if ($price_display['is_range']) : ?><br><span style="font-size:10px;color:#5d5f70">(چند قیمتی — برای دیدن جزئیات، نشانگر را روی قیمت نگه دارید)</span><?php endif; ?>
                         </td>
                         <td><textarea class="hci-review-desc" rows="2" dir="ltr" style="width:100%;text-align:left"><?php echo esc_textarea((string) ($entry['short_description'] ?? '')); ?></textarea></td>
                         <td class="hci-status-cell" data-id="<?php echo esc_attr((string) $source_product_id); ?>">
@@ -992,13 +992,13 @@ final class HCI_Products {
                                     <?php echo in_array($status, array(HCI_DB::STATUS_ERROR, HCI_DB::STATUS_PARTIAL), true) ? 'تلاش مجدد' : 'وارد کن'; ?>
                                 </button>
                             <?php endif; ?>
-                            <button type="button" class="button-link hci-remove-row" data-id="<?php echo esc_attr((string) $source_product_id); ?>" style="margin-right:8px;color:#b32d2e"
+                            <button type="button" class="button-link hci-remove-row" data-id="<?php echo esc_attr((string) $source_product_id); ?>" style="margin-right:8px;color:#ba1a1a"
                                 <?php echo $is_blocked ? 'disabled title="این محصول در حال وارد شدن است؛ بعد از پایان کار می‌توانید آن را از لیست حذف کنید."' : 'title="فقط از این لیست برداشته می‌شود؛ به محصول شما آسیبی نمی‌زند."'; ?>>حذف از این لیست</button>
                         </td>
                     </tr>
                 <?php endforeach; ?>
             </tbody>
-        </table>
+        </table></div>
         <p><a href="<?php echo esc_url(admin_url('admin.php?page=heymode-client-importer-products')); ?>">بازگشت به محصولات</a></p>
         </div>
         <script>
@@ -1066,12 +1066,12 @@ final class HCI_Products {
             let pollTimer = null;
 
             const statusLabels = {
-                imported: { text: 'وارد شد ✓', color: '#008a20' },
-                duplicate: { text: 'تکراری ✕', color: '#d63638' },
-                error: { text: 'خطا ✕', color: '#d63638' },
-                partial: { text: 'ناقص ⚠', color: '#b26b00' },
-                processing: { text: 'در حال وارد شدن…', color: '#787c82' },
-                queued: { text: 'در صف…', color: '#787c82' }
+                imported: { text: 'وارد شد ✓', color: '#006d3d' },
+                duplicate: { text: 'تکراری ✕', color: '#ba1a1a' },
+                error: { text: 'خطا ✕', color: '#ba1a1a' },
+                partial: { text: 'ناقص ⚠', color: '#975900' },
+                processing: { text: 'در حال وارد شدن…', color: '#5d5f70' },
+                queued: { text: 'در صف…', color: '#5d5f70' }
             };
 
             function updateCounter() {
@@ -1082,7 +1082,7 @@ final class HCI_Products {
             function setRowStatus(id, statusKey, message) {
                 const cell = document.querySelector('.hci-status-cell[data-id="' + id + '"]');
                 if (!cell) return;
-                const info = statusLabels[statusKey] || { text: statusKey, color: '#787c82' };
+                const info = statusLabels[statusKey] || { text: statusKey, color: '#5d5f70' };
                 cell.innerHTML = '';
                 const span = document.createElement('span');
                 span.style.color = info.color;
@@ -1093,7 +1093,7 @@ final class HCI_Products {
                 if (message && statusKey !== 'imported') {
                     const note = document.createElement('div');
                     note.className = 'hci-status-msg';
-                    note.style.cssText = 'font-size:11px;color:#50575e;margin-top:2px;max-width:260px';
+                    note.style.cssText = 'font-size:11px;color:#444655;margin-top:2px;max-width:260px';
                     note.textContent = message;
                     cell.appendChild(note);
                 }
@@ -1305,21 +1305,21 @@ final class HCI_Products {
 
     private static function render_status_badge(?string $status, string $message): string {
         $map = array(
-            HCI_DB::STATUS_IMPORTED => array('وارد شد ✓', '#008a20'),
-            HCI_DB::STATUS_DUPLICATE => array('تکراری ✕', '#d63638'),
-            HCI_DB::STATUS_ERROR => array('خطا ✕', '#d63638'),
-            HCI_DB::STATUS_PARTIAL => array('ناقص ⚠', '#b26b00'),
-            HCI_DB::STATUS_PROCESSING => array('در حال وارد شدن…', '#787c82'),
-            HCI_DB::STATUS_QUEUED => array('در صف…', '#787c82'),
+            HCI_DB::STATUS_IMPORTED => array('وارد شد ✓', '#006d3d'),
+            HCI_DB::STATUS_DUPLICATE => array('تکراری ✕', '#ba1a1a'),
+            HCI_DB::STATUS_ERROR => array('خطا ✕', '#ba1a1a'),
+            HCI_DB::STATUS_PARTIAL => array('ناقص ⚠', '#975900'),
+            HCI_DB::STATUS_PROCESSING => array('در حال وارد شدن…', '#5d5f70'),
+            HCI_DB::STATUS_QUEUED => array('در صف…', '#5d5f70'),
         );
         if ($status === null || !isset($map[$status])) {
-            return '<span style="color:#787c82">آماده</span>';
+            return '<span style="color:#5d5f70">آماده</span>';
         }
         [$label, $color] = $map[$status];
         $title = $message !== '' ? ' title="' . esc_attr($message) . '"' : '';
         // علت مشکل مستقیم در خود ردیف دیده شود (نه فقط با Hover).
         $visible = $message !== '' && $status !== HCI_DB::STATUS_IMPORTED
-            ? '<div class="hci-status-msg" style="font-size:11px;color:#50575e;margin-top:2px;max-width:260px">' . esc_html($message) . '</div>'
+            ? '<div class="hci-status-msg" style="font-size:11px;color:#444655;margin-top:2px;max-width:260px">' . esc_html($message) . '</div>'
             : '';
         return '<span style="color:' . esc_attr($color) . ';font-weight:bold"' . $title . '>' . esc_html($label) . '</span>' . $visible;
     }

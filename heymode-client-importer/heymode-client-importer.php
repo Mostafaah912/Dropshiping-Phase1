@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HeyMode Client Importer
  * Description: محصولات عمده‌ی هی‌مد را به فروشگاه شما می‌آورد و قیمت و موجودی‌شان را هر روز به‌روز نگه می‌دارد.
- * Version: 0.10.0
+ * Version: 0.11.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: HeyMode
@@ -11,7 +11,7 @@
 
 defined('ABSPATH') || exit;
 
-if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.10.0');
+if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.11.0');
 if (!defined('HCI_FILE')) define('HCI_FILE', __FILE__);
 // آدرس پایه‌ی هی‌مد. شکل ?rest_route= عمداً انتخاب شده چون مسیر /wp-json/ روی
 // سرور هی‌مد در سطح وب‌سرور 404 می‌دهد (توضیح در README). ثابت HCI_SOURCE_URL در
@@ -25,6 +25,7 @@ require_once HCI_DIR . 'includes/class-hci-db.php';
 require_once HCI_DIR . 'includes/class-hci-connection.php';
 require_once HCI_DIR . 'includes/class-hci-source-client.php';
 require_once HCI_DIR . 'includes/class-hci-pricing.php';
+require_once HCI_DIR . 'includes/class-hci-brand-filter.php';
 require_once HCI_DIR . 'includes/class-hci-ui.php';
 require_once HCI_DIR . 'includes/class-hci-admin.php';
 require_once HCI_DIR . 'includes/class-hci-products.php';

@@ -254,6 +254,12 @@ body.hci-screen, body.hci-screen #wpwrap { background: #eff4fa; }
 /* جدول بازبینی داخل کادر قابل اسکرول (صفحه اسکرول افقی ندارد) */
 .hci-app .hci-table-wrap > .widefat { min-width: 760px; }
 
+/* هشدار «بخشی از توضیح حذف شد» */
+.hci-app .hci-brand-note { margin-top: 8px; font-size: 12px; line-height: 20px; }
+.hci-app .hci-brand-note summary { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; padding: 0 8px; border-radius: var(--hci-radius-sm); background: var(--hci-warning-bg); color: var(--hci-warning); box-shadow: inset 0 0 0 1px var(--hci-warning-line); font-weight: 600; }
+.hci-app .hci-brand-note summary .hci-icon { width: 14px; height: 14px; }
+.hci-app .hci-brand-note ul { margin: 6px 16px 0 0; list-style: disc; color: var(--hci-text-2); }
+
 /* تبلت و موبایل */
 @media (max-width: 960px) {
     .hci-grid-2 { grid-template-columns: 1fr; }

@@ -1141,6 +1141,7 @@ require_once HCI_REPO_ROOT . '/includes/class-hci-db.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-connection.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-source-client.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-pricing.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-brand-filter.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-ui.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-products.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-import.php';

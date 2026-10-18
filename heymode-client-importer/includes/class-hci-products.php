@@ -405,10 +405,14 @@ final class HCI_Products {
             }
         }
 
+        // خط‌هایی از توضیح کوتاه که نام برند دارند همین‌جا حذف می‌شوند و در brand_removed می‌مانند (برای هشدار بازبینی).
+        $brand = HCI_Brand_Filter::filter((string) ($item['short_description'] ?? ''));
+
         return array(
             'id' => $id,
             'name' => (string) ($item['name'] ?? ''),
-            'short_description' => (string) ($item['short_description'] ?? ''),
+            'short_description' => $brand['html'],
+            'brand_removed' => $brand['removed'],
             'sku' => $item['sku'] ?? null,
             'price' => HCI_Pricing::normalize_raw_price($item['price'] ?? null),
             'stock_status' => (string) ($item['stock_status'] ?? ''),
@@ -959,6 +963,10 @@ final class HCI_Products {
                     }
                     $is_blocked = in_array($status, array(HCI_DB::STATUS_QUEUED, HCI_DB::STATUS_PROCESSING), true);
                     $price_display = self::compute_price_display($entry);
+                    // توضیح کوتاه برای نمایش: خط‌های دارای نام برند حذف و هشدار ساده برای کارمند.
+                    $brand_now = HCI_Brand_Filter::filter((string) ($entry['short_description'] ?? ''));
+                    $entry['short_description'] = $brand_now['html'];
+                    $brand_lines = array_values(array_unique(array_merge(array_map('strval', (array) ($entry['brand_removed'] ?? array())), $brand_now['removed'])));
 
                     $entry_payload = array(
                         'name' => $entry['name'] ?? '',
@@ -984,7 +992,12 @@ final class HCI_Products {
                             <?php echo esc_html($price_display['display']); ?>
                             <?php if ($price_display['is_range']) : ?><br><span style="font-size:10px;color:#5d5f70">(چند قیمتی — برای دیدن جزئیات، نشانگر را روی قیمت نگه دارید)</span><?php endif; ?>
                         </td>
-                        <td><textarea class="hci-review-desc" rows="2" dir="ltr" style="width:100%;text-align:left"><?php echo esc_textarea((string) ($entry['short_description'] ?? '')); ?></textarea></td>
+                        <td><textarea class="hci-review-desc" rows="2" dir="ltr" style="width:100%;text-align:left"><?php echo esc_textarea((string) ($entry['short_description'] ?? '')); ?></textarea>
+                            <?php if ($brand_lines) : ?>
+                                <details class="hci-brand-note"><summary><?php echo HCI_UI::icon('warning'); ?>بخشی از توضیح حذف شد</summary>
+                                    <ul><?php foreach ($brand_lines as $line) : ?><li><?php echo esc_html($line); ?></li><?php endforeach; ?></ul>
+                                </details>
+                            <?php endif; ?></td>
                         <td class="hci-status-cell" data-id="<?php echo esc_attr((string) $source_product_id); ?>">
                             <?php echo self::render_status_badge($status, $status_message); ?>
                         </td>
@@ -1169,6 +1182,19 @@ final class HCI_Products {
             // پشتیبان (وقتی کاربر تب را می‌بندد) با همان Claim اتمیک می‌ماند
             // — یک ردیف هرگز دوبار پردازش نمی‌شود.
             let importWorkerRunning = false;
+            let brandRemovedProducts = 0;
+            function showBrandNote() {
+                let el = document.getElementById('hci-brand-summary');
+                if (!el) {
+                    el = document.createElement('div');
+                    el.id = 'hci-brand-summary';
+                    el.className = 'hci-note hci-note--warn';
+                    el.setAttribute('role', 'status');
+                    const counter = document.getElementById('hci-import-counter');
+                    counter.parentNode.parentNode.insertBefore(el, counter.parentNode.nextSibling);
+                }
+                el.textContent = 'از توضیح ' + new Intl.NumberFormat('fa-IR').format(brandRemovedProducts) + ' محصول، بخشی که نام هی‌مد داشت حذف شد.';
+            }
             function runImportWorkerStep() {
                 const body = new URLSearchParams();
                 body.set('action', 'hci_import_next');
@@ -1182,6 +1208,7 @@ final class HCI_Products {
                         }
                         const id = String(d.data.source_product_id);
                         const status = d.data.import_status;
+                        if (d.data.brand_removed > 0) { brandRemovedProducts++; showBrandNote(); }
                         setRowStatus(id, status, d.data.error_message || '');
                         const btn = document.querySelector('.hci-import-btn[data-id="' + id + '"]');
                         if (btn) {

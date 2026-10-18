@@ -542,6 +542,7 @@ final class HCI_Import {
             'source_product_id' => $claim['source_product_id'],
             'import_status' => $result['import_status'],
             'error_message' => $result['error_message'],
+            'brand_removed' => (int) ($result['brand_removed'] ?? 0),
         ));
     }
 
@@ -609,6 +610,7 @@ final class HCI_Import {
 
         $is_new_parent = false;
         $created_parent_id = 0;
+        $brand_removed = 0;
         try {
             $product = $existing_dest_id > 0 ? wc_get_product($existing_dest_id) : false;
             $is_new_parent = !$product;
@@ -620,7 +622,16 @@ final class HCI_Import {
             // خواسته، هیچ‌وقت مستقیم منتشر نمی‌شود.
             $product->set_status('draft');
             $product->set_name((string) ($payload['name'] ?? ''));
-            $product->set_short_description((string) ($payload['short_description'] ?? ''));
+            // آخرین مرحله‌ی قبل از ذخیره: خط‌هایی از توضیح کوتاه که نام برند دارند حذف می‌شوند (حتی اگر کارمند خودش نوشته باشد).
+            $brand = HCI_Brand_Filter::filter((string) ($payload['short_description'] ?? ''));
+            $product->set_short_description($brand['html']);
+            $brand_removed = count($brand['removed']);
+            if ($brand_removed > 0) {
+                HCI_Log::add('brand_removed_from_short_description', array('source_product_id' => $source_product_id, 'lines' => $brand['removed']));
+            }
+            if (HCI_Brand_Filter::contains_brand((string) ($payload['name'] ?? ''))) {
+                HCI_Log::add('brand_term_in_name', array('source_product_id' => $source_product_id, 'note' => 'نام محصول دست‌نخورده ماند'));
+            }
 
             $t_cat = microtime(true);
             $category_error = null;
@@ -684,6 +695,7 @@ final class HCI_Import {
                     'error_message' => $problem,
                 );
                 HCI_DB::save_import_result($source_product_id, $result);
+                $result['brand_removed'] = $brand_removed;
                 return $result;
             }
 
@@ -699,6 +711,7 @@ final class HCI_Import {
                 'error_message' => null,
             );
             HCI_DB::save_import_result($source_product_id, $result);
+            $result['brand_removed'] = $brand_removed;
             self::log_step($source_product_id, 'done', microtime(true), $t0);
             return $result;
         } catch (Throwable $e) {

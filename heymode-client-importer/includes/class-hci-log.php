@@ -25,7 +25,9 @@ final class HCI_Log {
                 $entries = array_slice($entries, -self::MAX_ENTRIES);
             }
             update_option(self::OPTION, $entries, false);
-            error_log('[HCI] ' . $event . ' ' . (string) wp_json_encode($context, JSON_UNESCAPED_UNICODE));
+            if (defined('WP_DEBUG') && WP_DEBUG) {
+                error_log('[HCI] ' . $event . ' ' . (string) wp_json_encode($context, JSON_UNESCAPED_UNICODE)); // فقط در حالت اشکال‌زدایی
+            }
         } catch (Throwable $e) {
             // ثبت گزارش هرگز نباید ورود محصول را خراب کند.
         }

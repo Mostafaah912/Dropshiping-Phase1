@@ -45,7 +45,7 @@ if (getenv('HCI_RUN_MOBILE_AUDIT') !== '1' || !is_file($chrome) || !is_file($wpc
     $dir = sys_get_temp_dir() . '/hci-audit-' . getmypid();
     mkdir($dir);
     shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/tools/render-pages.php') . ' ' . escapeshellarg($dir) . ' >/dev/null 2>&1');
-    $pages = array('pricing', 'pricing-keep', 'reset', 'sync-ok', 'sync-manual', 'products-many', 'products-sheet', 'products-selected', 'products-modal', 'products-empty', 'review-desc', 'review-editor', 'guide-open', 'notices-closed', 'notices-open');
+    $pages = array('pricing', 'pricing-keep', 'reset', 'sync-ok', 'sync-manual', 'products-many', 'products-sheet', 'products-selected', 'products-modal', 'products-empty', 'review-desc', 'review-editor', 'guide-open', 'connection', 'notices-closed', 'notices-open');
     $out = (string) shell_exec('HTML_DIR=' . escapeshellarg($dir) . ' ' . escapeshellarg(__DIR__ . '/tools/mobile-audit.sh') . ' ' . implode(' ', $pages));
     $bad = array();
     $n = 0;

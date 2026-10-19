@@ -36,7 +36,14 @@ final class HCI_Admin {
     }
 
     public static function deactivate(): void {
-        // فعلاً چیزی برای پاک‌سازی (Cron/Lock) وجود ندارد؛ Import/Cron در فاز ۲/۳ اضافه می‌شود.
+        // کارهای زمان‌بندی‌شده‌ی افزونه برداشته می‌شود؛ با فعال‌سازی دوباره خودکار ساخته می‌شوند. چیزی از محصولات و تنظیمات پاک نمی‌شود.
+        foreach (array(HCI_Import::ACTION_HOOK, HCI_Sync::DAILY_HOOK, HCI_Sync::SLOT_HOOK, HCI_Sync::RECONCILE_HOOK, HCI_Report::HOOK) as $hook) {
+            if (function_exists('as_unschedule_all_actions')) {
+                as_unschedule_all_actions($hook);
+            }
+            wp_clear_scheduled_hook($hook);
+        }
+        delete_transient('hci_report_scheduled');
     }
 
     public static function requirements_notice(): void {

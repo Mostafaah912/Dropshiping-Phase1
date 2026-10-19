@@ -5,7 +5,11 @@
  * Version: 0.13.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
+ * Requires Plugins: woocommerce
+ * WC requires at least: 9.0
  * Author: HeyMode
+ * License: GPL-2.0-or-later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: heymode-client-importer
  */
 
@@ -37,6 +41,13 @@ require_once HCI_DIR . 'includes/class-hci-guide.php';
 require_once HCI_DIR . 'includes/class-hci-report.php';
 require_once HCI_DIR . 'includes/class-hci-notices.php';
 require_once HCI_DIR . 'includes/class-hci-cli.php';
+
+// اعلام سازگاری با جدول‌های جدید سفارش ووکامرس (HPOS)؛ گزارش فروش فقط با wc_get_orders کار می‌کند.
+add_action('before_woocommerce_init', static function (): void {
+    if (class_exists(\Automattic\WooCommerce\Utilities\FeaturesUtil::class)) {
+        \Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility('custom_order_tables', HCI_FILE, true);
+    }
+});
 
 register_activation_hook(HCI_FILE, array('HCI_Admin', 'activate'));
 register_activation_hook(HCI_FILE, array('HCI_Connection', 'on_plugin_activation'));

@@ -39,6 +39,21 @@ function nt_run(string $notices): string {
     return $out;
 }
 
+test_section('ترتیب هوک‌ها: ساختار #wpbody نباید داخل نوار گرفته شود (ریشه‌ی باگ پاورقی)');
+HCI_Notices::init();
+$hooks = $GLOBALS['__test_hooks'];
+test_assert(!empty($hooks['admin_notices']) && !empty($hooks['all_admin_notices']), 'بافر از admin_notices شروع و در all_admin_notices تمام می‌شود');
+test_assert(empty($hooks['in_admin_header']), 'روی in_admin_header هوک نیست (بعد از آن وردپرس #wpbody را چاپ می‌کند)');
+nt_reset();
+$_GET = array('page' => 'heymode-client-importer');
+ob_start();
+echo '<div id="wpbody" role="main"><div id="wpbody-content"><div id="screen-meta"></div>'; // ساختار وردپرس، قبل از اعلان‌ها
+HCI_Notices::start(); echo NT_ERR; HCI_Notices::stop();
+$structure = (string) ob_get_clean();
+test_assert($structure === '<div id="wpbody" role="main"><div id="wpbody-content"><div id="screen-meta"></div>', 'ساختار صفحه بیرون از بافر چاپ می‌شود');
+ob_start(); HCI_Admin::render_page(); $page = (string) ob_get_clean();
+test_assert(strpos($page, 'id="wpbody"') === false && strpos($page, 'id="screen-meta"') === false, 'هیچ تگ ساختاری وردپرس داخل نوار یا صفحه‌ی ما نیست');
+
 test_section('بدون اعلان: نوار نمی‌آید');
 nt_reset();
 $h = nt_run('');

@@ -13,7 +13,9 @@ final class HCI_Notices {
     private static bool $rendered = false;
 
     public static function init(): void {
-        add_action('in_admin_header', array(__CLASS__, 'start'), 0);
+        // مهم: بافر باید درست قبل از چاپ اعلان‌ها شروع شود، نه زودتر. وردپرس بعد از in_admin_header ساختار
+        // #wpbody و #wpbody-content را چاپ می‌کند و اگر آن را هم بگیریم، ساختار صفحه به‌هم می‌ریزد.
+        add_action('admin_notices', array(__CLASS__, 'start'), PHP_INT_MIN);
         add_action('all_admin_notices', array(__CLASS__, 'stop'), 99999);
         add_action('admin_footer', array(__CLASS__, 'flush_leftover'), 0);
     }

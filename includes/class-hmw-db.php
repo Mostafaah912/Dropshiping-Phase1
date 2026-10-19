@@ -111,6 +111,7 @@ final class HMW_DB {
             key_prefix VARCHAR(16) NULL,
             status VARCHAR(20) NOT NULL DEFAULT 'pending',
             note TEXT NULL,
+            sku_prefix VARCHAR(16) NOT NULL DEFAULT 'vsp-',
             created_at DATETIME NULL,
             activated_at DATETIME NULL,
             last_seen_at DATETIME NULL,

@@ -607,6 +607,7 @@ function hmw_test_create_products_db(): Fake_WPDB {
             domain TEXT NOT NULL,
             key_hash TEXT NULL,
             key_prefix TEXT NULL,
+            sku_prefix TEXT NOT NULL DEFAULT 'vsp-',
             status TEXT NOT NULL DEFAULT 'pending',
             note TEXT NULL,
             created_at TEXT NULL,
@@ -1166,6 +1167,7 @@ require_once HMW_REPO_ROOT . '/includes/class-hmw-rate-limiter.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-sites.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-source-api.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-rest-api.php';
+require_once HMW_REPO_ROOT . '/includes/class-hmw-sync.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-admin.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-log.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-db.php';

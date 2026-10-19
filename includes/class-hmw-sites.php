@@ -9,6 +9,9 @@ final class HMW_Sites {
     public const STATUS_PENDING = 'pending';
     public const STATUS_ACTIVE = 'active';
     public const STATUS_DISABLED = 'disabled';
+    /** پیشوند SKU پیش‌فرض: همان که پیش از این برای همه‌ی دامنه‌ها بود. */
+    public const DEFAULT_SKU_PREFIX = 'vsp-';
+    public const SKU_PREFIX_MAX = 10;
     private const TOUCH_INTERVAL = 300;
     private const REJECT_LOG_OPTION = 'hmw_reject_log';
     private const REJECT_COUNTS_OPTION = 'hmw_reject_counts';
@@ -126,9 +129,67 @@ final class HMW_Sites {
         return $output;
     }
 
+    // ------------------------------------------------------------------ پیشوند SKU
+
+    /**
+     * ورودی کاربر را نرمال و اعتبارسنجی می‌کند: فاصله‌ها حذف، رقم فارسی/عربی به لاتین، خط تیره‌ی انتهایی یکی می‌شود
+     * (abc ← abc-). حداکثر ۱۰ نویسه (بدون خط تیره‌ی پایانی)؛ فقط حروف لاتین، عدد و خط تیره.
+     *
+     * @return array{ok:bool,value:string,message:string}
+     */
+    public static function normalize_sku_prefix(string $raw): array {
+        $text = strtr($raw, array('۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4', '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
+            '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4', '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9'));
+        $text = preg_replace('/[\s\x{00A0}\x{200B}-\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]+/u', '', $text) ?? '';
+        $core = rtrim($text, '-');
+        if ($core === '') {
+            return array('ok' => false, 'value' => '', 'message' => 'پیشوند SKU را بنویسید؛ مثلاً vsp');
+        }
+        if (!preg_match('/^[A-Za-z0-9-]+$/', $core)) {
+            return array('ok' => false, 'value' => '', 'message' => 'پیشوند SKU فقط می‌تواند حروف انگلیسی، عدد و خط تیره داشته باشد.');
+        }
+        if (strlen($core) > self::SKU_PREFIX_MAX) {
+            return array('ok' => false, 'value' => '', 'message' => 'پیشوند SKU حداکثر ۱۰ نویسه می‌تواند باشد.');
+        }
+        return array('ok' => true, 'value' => $core . '-', 'message' => '');
+    }
+
+    /** پیشوند ذخیره‌شده‌ی یک سایت؛ اگر نبود یا نامعتبر بود، پیش‌فرض (vsp-). */
+    public static function sku_prefix_for(?array $site): string {
+        $stored = (string) ($site['sku_prefix'] ?? '');
+        $n = self::normalize_sku_prefix($stored);
+        return $n['ok'] && $n['value'] === $stored ? $stored : self::DEFAULT_SKU_PREFIX;
+    }
+
+    /** پیشوند دامنه‌ی احراز‌شده‌ی درخواست جاری (کلید مشترک قدیمی یا بدون احراز: پیش‌فرض). */
+    public static function current_sku_prefix(): string {
+        return self::sku_prefix_for(self::$current);
+    }
+
+    /** دامنه‌های دیگری که همین پیشوند را دارند (فقط برای هشدار). */
+    public static function domains_using_prefix(string $prefix, int $exclude_id = 0): array {
+        global $wpdb;
+        $rows = $wpdb->get_col($wpdb->prepare('SELECT domain FROM ' . self::table() . ' WHERE sku_prefix = %s AND id <> %d ORDER BY id ASC', $prefix, $exclude_id));
+        return is_array($rows) ? array_map('strval', $rows) : array();
+    }
+
+    /** فقط برای ورودهای بعدی اثر دارد؛ چیزی در سایت مشتری تغییر نمی‌کند. */
+    public static function set_sku_prefix(int $id, string $raw): array {
+        global $wpdb;
+        if (!self::find($id)) {
+            return array('success' => false, 'message' => 'سایت پیدا نشد.');
+        }
+        $n = self::normalize_sku_prefix($raw);
+        if (!$n['ok']) {
+            return array('success' => false, 'message' => $n['message']);
+        }
+        $wpdb->update(self::table(), array('sku_prefix' => $n['value']), array('id' => $id));
+        return array('success' => true, 'prefix' => $n['value'], 'shared_with' => self::domains_using_prefix($n['value'], $id));
+    }
+
     // ------------------------------------------------------------------ CRUD
 
-    public static function add(string $raw_domain, string $note = ''): array {
+    public static function add(string $raw_domain, string $note = '', ?string $sku_prefix = null): array {
         global $wpdb;
         $domain = self::normalize_domain($raw_domain);
         if ($domain === null) {
@@ -137,16 +198,26 @@ final class HMW_Sites {
         if (self::find_by_domain($domain) !== null) {
             return array('success' => false, 'message' => 'این دامنه قبلاً ثبت شده است.');
         }
+        // null یعنی فیلد فرستاده نشده (فراخوانی‌های قدیمی): پیش‌فرض. رشته‌ی خالی یعنی کاربر چیزی ننوشته: خطا.
+        $prefix = self::DEFAULT_SKU_PREFIX;
+        if ($sku_prefix !== null) {
+            $n = self::normalize_sku_prefix($sku_prefix);
+            if (!$n['ok']) {
+                return array('success' => false, 'message' => $n['message'], 'field' => 'sku_prefix');
+            }
+            $prefix = $n['value'];
+        }
         $ok = $wpdb->insert(self::table(), array(
             'domain' => $domain,
             'status' => self::STATUS_PENDING,
+            'sku_prefix' => $prefix,
             'note' => sanitize_text_field($note),
             'created_at' => current_time('mysql', true),
         ));
         if ($ok === false) {
             return array('success' => false, 'message' => 'این دامنه قبلاً ثبت شده است.');
         }
-        return array('success' => true, 'id' => (int) $wpdb->insert_id, 'domain' => $domain);
+        return array('success' => true, 'id' => (int) $wpdb->insert_id, 'domain' => $domain, 'prefix' => $prefix, 'shared_with' => self::domains_using_prefix($prefix, (int) $wpdb->insert_id));
     }
 
     public static function find(int $id): ?array {

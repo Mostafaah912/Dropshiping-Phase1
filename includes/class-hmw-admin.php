@@ -16,6 +16,7 @@ final class HMW_Admin {
         add_action('admin_post_hmw_site_toggle', array(__CLASS__, 'handle_site_toggle'));
         add_action('admin_post_hmw_site_reissue', array(__CLASS__, 'handle_site_reissue'));
         add_action('admin_post_hmw_site_delete', array(__CLASS__, 'handle_site_delete'));
+        add_action('admin_post_hmw_site_prefix', array(__CLASS__, 'handle_site_prefix'));
         add_action('admin_post_hmw_legacy_toggle', array(__CLASS__, 'handle_legacy_toggle'));
         add_action('wp_ajax_hmw_full_tick', array(__CLASS__, 'ajax_full_tick'));
         add_action('hmw_daily_full_sync', array('HMW_Sync', 'cron_full'));
@@ -59,8 +60,15 @@ final class HMW_Admin {
         HMW_DB::ensure_schema();
         $sites = HMW_Sites::all();
         $notice = isset($_GET['hmw_sites_notice']) ? sanitize_key(wp_unslash($_GET['hmw_sites_notice'])) : '';
+        $saved_prefix = isset($_GET['hmw_prefix']) ? (string) HMW_Sites::normalize_sku_prefix((string) wp_unslash($_GET['hmw_prefix']))['value'] : '';
+        $msg = isset($_GET['hmw_msg']) ? sanitize_text_field(wp_unslash($_GET['hmw_msg'])) : '';
+        $prefix_note = $saved_prefix !== '' ? ' پیشوند SKU این دامنه: ' . $saved_prefix : '';
         $notice_texts = array(
-            'added' => array('success', 'دامنه ثبت شد و آماده فعال‌سازی است.'),
+            'added' => array('success', 'دامنه ثبت شد و آماده فعال‌سازی است.' . $prefix_note),
+            'added_shared' => array('warning', 'دامنه ثبت شد و آماده فعال‌سازی است.' . $prefix_note . ' این پیشوند برای دامنه‌ی دیگری هم استفاده شده است.'),
+            'prefix_saved' => array('success', 'پیشوند SKU ذخیره شد' . ($saved_prefix !== '' ? ': ' . $saved_prefix : '.') . ' فقط ورودهای بعدی این پیشوند را می‌گیرند.'),
+            'prefix_shared' => array('warning', 'پیشوند SKU ذخیره شد' . ($saved_prefix !== '' ? ': ' . $saved_prefix : '.') . ' این پیشوند برای دامنه‌ی دیگری هم استفاده شده است.'),
+            'prefix_invalid' => array('error', $msg !== '' ? $msg : 'پیشوند SKU درست نیست؛ لطفاً دوباره بررسی کنید.'),
             'invalid' => array('error', 'نام دامنه معتبر نیست.'),
             'duplicate' => array('error', 'این دامنه قبلاً ثبت شده است.'),
             'toggled' => array('success', 'وضعیت سایت تغییر کرد و همان لحظه اعمال شد.'),
@@ -92,20 +100,33 @@ final class HMW_Admin {
                 <input type="hidden" name="action" value="hmw_site_add">
                 <?php wp_nonce_field('hmw_site_add'); ?>
                 <input type="text" name="domain" placeholder="example.com" required dir="ltr" style="min-width:260px">
+                <label style="display:inline-flex;gap:6px;align-items:center">پیشوند SKU
+                    <input type="text" name="sku_prefix" value="<?php echo esc_attr(HMW_Sites::DEFAULT_SKU_PREFIX); ?>" dir="ltr" maxlength="14" style="width:110px" aria-describedby="hmw_prefix_help">
+                </label>
                 <input type="text" name="note" placeholder="یادداشت (اختیاری)" style="min-width:220px">
                 <button class="button button-primary" type="submit">افزودن دامنه</button>
             </form>
+            <p class="description" id="hmw_prefix_help">پیشوند SKU: محصولاتی که این دامنه وارد می‌کند با همین پیشوند SKU می‌گیرند (مثلاً vsp-8860). اگر انتهایش خط تیره نبود خودکار اضافه می‌شود. فقط حروف انگلیسی، عدد و خط تیره؛ حداکثر ۱۰ نویسه.</p>
             <p class="description">دامنه‌ای که اینجا ثبت شود «آماده فعال‌سازی» است؛ افزونه‌ی همان سایت در اولین اجرا خودکار کلید اختصاصی می‌گیرد. کلید هرگز نمایش داده نمی‌شود.</p>
 
             <table class="widefat striped" style="max-width:1300px">
-                <thead><tr><th>دامنه</th><th>وضعیت</th><th>پیشوند کلید</th><th>ایجاد</th><th>فعال‌سازی</th><th>آخرین ارتباط</th><th>آخرین سینک</th><th>یادداشت</th><th>عملیات</th></tr></thead>
+                <thead><tr><th>دامنه</th><th>وضعیت</th><th>پیشوند SKU</th><th>پیشوند کلید</th><th>ایجاد</th><th>فعال‌سازی</th><th>آخرین ارتباط</th><th>آخرین سینک</th><th>یادداشت</th><th>عملیات</th></tr></thead>
                 <tbody>
-                <?php if (!$sites) : ?><tr><td colspan="9">هنوز سایتی ثبت نشده است.</td></tr><?php endif; ?>
+                <?php if (!$sites) : ?><tr><td colspan="10">هنوز سایتی ثبت نشده است.</td></tr><?php endif; ?>
                 <?php foreach ($sites as $site) : ?>
                     <?php [$label, $color] = $status_labels[$site['status']] ?? array($site['status'], '#50575e'); ?>
                     <tr>
                         <td dir="ltr"><?php echo esc_html((string) $site['domain']); ?></td>
                         <td style="color:<?php echo esc_attr($color); ?>;font-weight:bold"><?php echo esc_html($label); ?></td>
+                        <td dir="ltr">
+                            <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="display:inline-flex;gap:4px;align-items:center" onsubmit="return confirm(<?php echo esc_attr(wp_json_encode('محصولاتی که این دامنه قبلاً وارد کرده با همان پیشوند قبلی می‌مانند و فقط ورودهای بعدی پیشوند جدید می‌گیرند. ادامه می‌دهید؟', JSON_UNESCAPED_UNICODE)); ?>);">
+                                <input type="hidden" name="action" value="hmw_site_prefix">
+                                <input type="hidden" name="site_id" value="<?php echo esc_attr((string) $site['id']); ?>">
+                                <?php wp_nonce_field('hmw_site_prefix'); ?>
+                                <input type="text" name="sku_prefix" value="<?php echo esc_attr(HMW_Sites::sku_prefix_for($site)); ?>" dir="ltr" maxlength="14" style="width:90px" aria-label="پیشوند SKU برای <?php echo esc_attr((string) $site['domain']); ?>">
+                                <button class="button button-small" type="submit">ذخیره</button>
+                            </form>
+                        </td>
                         <td><code><?php echo $site['key_prefix'] ? esc_html((string) $site['key_prefix']) . '…' : '-'; ?></code></td>
                         <td><?php echo esc_html($fmt($site['created_at'])); ?></td>
                         <td><?php echo esc_html($fmt($site['activated_at'])); ?></td>
@@ -162,8 +183,8 @@ final class HMW_Admin {
         <?php
     }
 
-    private static function sites_redirect(string $notice): void {
-        wp_safe_redirect(add_query_arg(array('page' => 'heymode-wholesale-sites', 'hmw_sites_notice' => $notice), admin_url('admin.php')));
+    private static function sites_redirect(string $notice, array $extra = array()): void {
+        wp_safe_redirect(add_query_arg(array_merge(array('page' => 'heymode-wholesale-sites', 'hmw_sites_notice' => $notice), $extra), admin_url('admin.php')));
         exit;
     }
 
@@ -171,9 +192,28 @@ final class HMW_Admin {
         self::guard('hmw_site_add');
         $result = HMW_Sites::add(
             isset($_POST['domain']) ? (string) wp_unslash($_POST['domain']) : '',
-            isset($_POST['note']) ? (string) wp_unslash($_POST['note']) : ''
+            isset($_POST['note']) ? (string) wp_unslash($_POST['note']) : '',
+            isset($_POST['sku_prefix']) ? (string) wp_unslash($_POST['sku_prefix']) : null
         );
-        self::sites_redirect($result['success'] ? 'added' : (strpos((string) $result['message'], 'قبلاً') !== false ? 'duplicate' : 'invalid'));
+        if (!$result['success']) {
+            if (($result['field'] ?? '') === 'sku_prefix') {
+                self::sites_redirect('prefix_invalid', array('hmw_msg' => (string) $result['message']));
+            }
+            self::sites_redirect(strpos((string) $result['message'], 'قبلاً') !== false ? 'duplicate' : 'invalid');
+        }
+        self::sites_redirect($result['shared_with'] ? 'added_shared' : 'added', array('hmw_prefix' => (string) $result['prefix']));
+    }
+
+    public static function handle_site_prefix(): void {
+        self::guard('hmw_site_prefix');
+        $result = HMW_Sites::set_sku_prefix(
+            isset($_POST['site_id']) ? (int) $_POST['site_id'] : 0,
+            isset($_POST['sku_prefix']) ? (string) wp_unslash($_POST['sku_prefix']) : ''
+        );
+        if (!$result['success']) {
+            self::sites_redirect('prefix_invalid', array('hmw_msg' => (string) $result['message']));
+        }
+        self::sites_redirect($result['shared_with'] ? 'prefix_shared' : 'prefix_saved', array('hmw_prefix' => (string) $result['prefix']));
     }
 
     public static function handle_site_toggle(): void {

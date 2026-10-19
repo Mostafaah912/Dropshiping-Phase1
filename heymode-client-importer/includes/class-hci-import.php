@@ -7,7 +7,8 @@ final class HCI_Import {
     public const ACTION_HOOK = 'hci_import_product';
     public const GROUP = 'hci-import';
     private const SKU_SOURCE_PREFIX = 'hmp';
-    private const SKU_DEST_PREFIX = 'vsp';
+    private const SKU_DEST_PREFIX = 'vsp-';
+    public const SKU_PREFIX_OPTION = 'hci_sku_prefix';
     private const IMAGE_URL_META_KEY = '_hci_source_image_url';
     // این دو کلید متا برای دکمه «ریست داده‌ها» عمومی‌اند: HCI_Admin با آن‌ها
     // فقط محصولات/تصاویری را که واقعاً همین پلاگین ساخته پیدا و (در صورت
@@ -244,9 +245,22 @@ final class HCI_Import {
             return null;
         }
         if (stripos($sku, self::SKU_SOURCE_PREFIX) === 0) {
-            return self::SKU_DEST_PREFIX . substr($sku, strlen(self::SKU_SOURCE_PREFIX));
+            return rtrim(self::dest_sku_prefix(), '-') . substr($sku, strlen(self::SKU_SOURCE_PREFIX));
         }
         return $sku;
+    }
+
+    /**
+     * پیشوند SKU این سایت. مبدا آن را بر اساس دامنه‌ی احراز‌شده در هر پاسخ می‌فرستد و اینجا نگه داشته می‌شود؛
+     * اگر هنوز نرسیده یا مبدا قدیمی است، همان پیش‌فرض قبلی (vsp-). فقط ورودهای بعدی را اثر می‌گذارد.
+     */
+    public static function dest_sku_prefix(): string {
+        $stored = (string) get_option(self::SKU_PREFIX_OPTION, '');
+        return self::valid_sku_prefix($stored) ? $stored : self::SKU_DEST_PREFIX;
+    }
+
+    public static function valid_sku_prefix(string $prefix): bool {
+        return (bool) preg_match('/^[A-Za-z0-9-]{2,11}$/', $prefix) && substr($prefix, -1) === '-' && rtrim($prefix, '-') !== '';
     }
 
     /**

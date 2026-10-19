@@ -441,6 +441,8 @@ final class HMW_REST_API {
                 'generated_at_utc' => gmdate('c'),
                 'generated_at_tehran' => wp_date('c', time(), new DateTimeZone(HMW_TIMEZONE)),
                 'plugin_version' => HMW_VERSION,
+                // پیشوند SKU مخصوص دامنه‌ی احراز‌شده‌ی همین درخواست (برای کلید مشترک قدیمی: vsp-)
+                'sku_prefix' => HMW_Sites::current_sku_prefix(),
             ),
         );
 
@@ -484,6 +486,8 @@ final class HMW_REST_API {
                 'generated_at_utc' => gmdate('c'),
                 'generated_at_tehran' => wp_date('c', time(), new DateTimeZone(HMW_TIMEZONE)),
                 'plugin_version' => HMW_VERSION,
+                // پیشوند SKU مخصوص دامنه‌ی احراز‌شده‌ی همین درخواست (برای کلید مشترک قدیمی: vsp-)
+                'sku_prefix' => HMW_Sites::current_sku_prefix(),
             ),
         ), 200);
     }
@@ -524,6 +528,8 @@ final class HMW_REST_API {
                 'generated_at_utc' => gmdate('c'),
                 'generated_at_tehran' => wp_date('c', time(), new DateTimeZone(HMW_TIMEZONE)),
                 'plugin_version' => HMW_VERSION,
+                // پیشوند SKU مخصوص دامنه‌ی احراز‌شده‌ی همین درخواست (برای کلید مشترک قدیمی: vsp-)
+                'sku_prefix' => HMW_Sites::current_sku_prefix(),
             ),
         ), 200);
     }
@@ -821,6 +827,8 @@ final class HMW_REST_API {
             'server' => array(
                 'generated_at_utc' => gmdate('c'),
                 'plugin_version' => HMW_VERSION,
+                // پیشوند SKU مخصوص دامنه‌ی احراز‌شده‌ی همین درخواست (برای کلید مشترک قدیمی: vsp-)
+                'sku_prefix' => HMW_Sites::current_sku_prefix(),
             ),
         ), 200);
     }
@@ -948,6 +956,8 @@ final class HMW_REST_API {
                 'generated_at_utc' => gmdate('c'),
                 'generated_at_tehran' => wp_date('c', time(), new DateTimeZone(HMW_TIMEZONE)),
                 'plugin_version' => HMW_VERSION,
+                // پیشوند SKU مخصوص دامنه‌ی احراز‌شده‌ی همین درخواست (برای کلید مشترک قدیمی: vsp-)
+                'sku_prefix' => HMW_Sites::current_sku_prefix(),
             ),
         ), 200);
     }

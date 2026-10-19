@@ -380,6 +380,11 @@ final class HCI_Source_Client {
             );
         }
 
+        $prefix = is_array($json['server'] ?? null) ? (string) ($json['server']['sku_prefix'] ?? '') : '';
+        if ($prefix !== '' && HCI_Import::valid_sku_prefix($prefix) && $prefix !== (string) get_option(HCI_Import::SKU_PREFIX_OPTION, '')) {
+            update_option(HCI_Import::SKU_PREFIX_OPTION, $prefix, false);
+        }
+
         return array(
             'success' => true,
             'data' => $json['data'] ?? array(),

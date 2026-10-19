@@ -67,6 +67,15 @@ final class HMW_REST_API {
             ),
         ));
 
+        // گزارش فروش از افزونه‌ی مشتری: فقط با کلید اختصاصی سایت (بدون مسیر بی‌احراز).
+        register_rest_route(self::NAMESPACE, '/report', array(
+            array(
+                'methods' => WP_REST_Server::CREATABLE,
+                'callback' => array('HMW_Reports', 'rest_report'),
+                'permission_callback' => array(__CLASS__, 'authorize'),
+            ),
+        ));
+
         register_rest_route(self::NAMESPACE, '/products', array(
             array(
                 'methods' => WP_REST_Server::READABLE,

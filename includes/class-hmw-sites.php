@@ -269,7 +269,11 @@ final class HMW_Sites {
 
     public static function delete(int $id): bool {
         global $wpdb;
-        return $wpdb->query($wpdb->prepare('DELETE FROM ' . self::table() . ' WHERE id = %d', $id)) !== false;
+        $ok = $wpdb->query($wpdb->prepare('DELETE FROM ' . self::table() . ' WHERE id = %d', $id)) !== false;
+        if ($ok && class_exists('HMW_Reports')) {
+            HMW_Reports::delete_site_data($id);
+        }
+        return $ok;
     }
 
     /** کلید را می‌سازد، فقط hash/پیشوند را ذخیره می‌کند و کلید خام را یک‌بار برمی‌گرداند. */

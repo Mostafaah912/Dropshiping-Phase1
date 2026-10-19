@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HeyMode Client Importer
  * Description: محصولات عمده‌ی هی‌مد را به فروشگاه شما می‌آورد و قیمت و موجودی‌شان را هر روز به‌روز نگه می‌دارد.
- * Version: 0.12.1
+ * Version: 0.13.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: HeyMode
@@ -11,7 +11,7 @@
 
 defined('ABSPATH') || exit;
 
-if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.12.1');
+if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.13.0');
 if (!defined('HCI_FILE')) define('HCI_FILE', __FILE__);
 // آدرس پایه‌ی هی‌مد. شکل ?rest_route= عمداً انتخاب شده چون مسیر /wp-json/ روی
 // سرور هی‌مد در سطح وب‌سرور 404 می‌دهد (توضیح در README). ثابت HCI_SOURCE_URL در
@@ -34,6 +34,7 @@ require_once HCI_DIR . 'includes/class-hci-products.php';
 require_once HCI_DIR . 'includes/class-hci-import.php';
 require_once HCI_DIR . 'includes/class-hci-sync.php';
 require_once HCI_DIR . 'includes/class-hci-guide.php';
+require_once HCI_DIR . 'includes/class-hci-report.php';
 require_once HCI_DIR . 'includes/class-hci-notices.php';
 require_once HCI_DIR . 'includes/class-hci-cli.php';
 
@@ -49,6 +50,7 @@ add_action('plugins_loaded', static function (): void {
     HCI_DB::ensure_schema();
     HCI_UI::init();
     HCI_Guide::init();
+    HCI_Report::init();
     HCI_Notices::init();
     HCI_Admin::init();
     HCI_Connection::init();

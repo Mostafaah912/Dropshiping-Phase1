@@ -395,6 +395,45 @@ final class HCI_Source_Client {
     }
 
     /**
+     * ارسال JSON به مبدا (مثلاً گزارش فروش). هیچ خطایی نمی‌اندازد؛ نتیجه را برمی‌گرداند.
+     * @return array{success:bool,status:int,code:string,blocked?:bool}
+     */
+    public static function post_json(string $path, array $body, int $timeout = 25): array {
+        if (self::unavailable() !== null) {
+            return array('success' => false, 'status' => 0, 'code' => 'unavailable');
+        }
+        $send = static function (string $key) use ($path, $body, $timeout) {
+            return wp_remote_post(self::endpoint($path), array(
+                'timeout' => $timeout,
+                'headers' => array('Authorization' => 'Bearer ' . $key, 'Accept' => 'application/json', 'Content-Type' => 'application/json'),
+                'body' => wp_json_encode($body),
+            ));
+        };
+        $response = $send(HCI_Connection::key());
+        if (is_wp_error($response)) {
+            return array('success' => false, 'status' => 0, 'code' => 'unreachable');
+        }
+        $status = (int) wp_remote_retrieve_response_code($response);
+        $json = json_decode((string) wp_remote_retrieve_body($response), true);
+        $code = is_array($json) ? (string) ($json['code'] ?? ($json['error']['code'] ?? '')) : '';
+        if (in_array($code, array('hmw_api_invalid_key', 'hmw_api_missing_key'), true) && HCI_Connection::allow_reactivation() && HCI_Connection::activate()['success']) {
+            $response = $send(HCI_Connection::key());
+            if (is_wp_error($response)) {
+                return array('success' => false, 'status' => 0, 'code' => 'unreachable');
+            }
+            $status = (int) wp_remote_retrieve_response_code($response);
+            $json = json_decode((string) wp_remote_retrieve_body($response), true);
+            $code = is_array($json) ? (string) ($json['code'] ?? ($json['error']['code'] ?? '')) : '';
+        }
+        if ($code === 'hmw_site_disabled') {
+            HCI_Connection::mark_disabled();
+            return array('success' => false, 'status' => $status, 'code' => $code, 'blocked' => true);
+        }
+        $ok = $status >= 200 && $status < 300 && is_array($json) && !empty($json['success']);
+        return array('success' => $ok, 'status' => $status, 'code' => $code);
+    }
+
+    /**
      * بررسی سبک /health برای صفحه‌ی اتصال و بررسی روزانه؛ بدون فعال‌سازی خودکار.
      * @return array{ok:bool,code:string}
      */

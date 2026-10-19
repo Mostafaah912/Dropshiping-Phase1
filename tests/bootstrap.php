@@ -283,6 +283,12 @@ function wp_send_json_error($data = null, $status_code = null): void {
     throw new RuntimeException('wp_send_json_error');
 }
 
+function wp_nonce_url(string $url, $action = -1): string {
+    return $url . (strpos($url, '?') === false ? '?' : '&') . '_wpnonce=test-nonce';
+}
+
+function nocache_headers(): void {}
+
 function wp_nonce_field($action = -1, $name = '_wpnonce', $referer = true, $echo = true) {
     $html = '<input type="hidden" name="' . $name . '" value="test-nonce">';
     if ($echo) { echo $html; }
@@ -412,6 +418,16 @@ final class WP_REST_Request {
         return $this->headers[strtolower(str_replace('_', '-', $key))] ?? null;
     }
 
+    private string $body = '';
+
+    public function set_body(string $body): void {
+        $this->body = $body;
+    }
+
+    public function get_body(): string {
+        return $this->body;
+    }
+
     public function get_param(string $key) {
         return $this->params[$key] ?? null;
     }
@@ -452,6 +468,10 @@ final class Fake_WPDB {
 
     public function get_charset_collate(): string {
         return '';
+    }
+
+    public function esc_like(string $text): string {
+        return addcslashes($text, '_%\\');
     }
 
     public function prepare(string $query, ...$args): string {
@@ -616,6 +636,9 @@ function hmw_test_create_products_db(): Fake_WPDB {
             last_sync_at TEXT NULL
         )
     SQL);
+    $pdo->exec('CREATE TABLE wp_hmw_report_daily (site_id INTEGER NOT NULL, day TEXT NOT NULL, source_product_id INTEGER NOT NULL, source_variation_id INTEGER NOT NULL DEFAULT 0, units INTEGER NOT NULL DEFAULT 0, orders INTEGER NOT NULL DEFAULT 0, revenue INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, day, source_product_id, source_variation_id))');
+    $pdo->exec('CREATE TABLE wp_hmw_report_days (site_id INTEGER NOT NULL, day TEXT NOT NULL, units INTEGER NOT NULL DEFAULT 0, orders INTEGER NOT NULL DEFAULT 0, revenue INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (site_id, day))');
+    $pdo->exec('CREATE TABLE wp_hmw_report_summary (site_id INTEGER PRIMARY KEY, imported_total INTEGER NOT NULL DEFAULT 0, current_count INTEGER NOT NULL DEFAULT 0, removed_count INTEGER NOT NULL DEFAULT 0, client_version TEXT NULL, first_report_at TEXT NULL, last_report_at TEXT NULL, last_range_to TEXT NULL)');
     $pdo->exec('CREATE UNIQUE INDEX hmw_sites_domain ON wp_hmw_client_sites (domain)');
     $pdo->exec('CREATE INDEX hmw_sites_key_hash ON wp_hmw_client_sites (key_hash)');
     return new Fake_WPDB($pdo);
@@ -1166,6 +1189,9 @@ require_once HMW_REPO_ROOT . '/includes/class-hmw-db.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-rate-limiter.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-sites.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-source-api.php';
+require_once HMW_REPO_ROOT . '/includes/class-hmw-jalali.php';
+require_once HMW_REPO_ROOT . '/includes/class-hmw-reports.php';
+require_once HMW_REPO_ROOT . '/includes/class-hmw-reports-page.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-rest-api.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-sync.php';
 require_once HMW_REPO_ROOT . '/includes/class-hmw-admin.php';
@@ -1183,6 +1209,7 @@ require_once HCI_REPO_ROOT . '/includes/class-hci-import.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-sync.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-admin.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-guide.php';
+require_once HCI_REPO_ROOT . '/includes/class-hci-report.php';
 require_once HCI_REPO_ROOT . '/includes/class-hci-notices.php';
 
 // ---------------------------------------------------------------------------

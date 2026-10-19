@@ -17,6 +17,7 @@ final class HMW_Admin {
         add_action('admin_post_hmw_site_reissue', array(__CLASS__, 'handle_site_reissue'));
         add_action('admin_post_hmw_site_delete', array(__CLASS__, 'handle_site_delete'));
         add_action('admin_post_hmw_site_prefix', array(__CLASS__, 'handle_site_prefix'));
+        HMW_Reports_Page::init();
         add_action('admin_post_hmw_legacy_toggle', array(__CLASS__, 'handle_legacy_toggle'));
         add_action('wp_ajax_hmw_full_tick', array(__CLASS__, 'ajax_full_tick'));
         add_action('hmw_daily_full_sync', array('HMW_Sync', 'cron_full'));
@@ -41,6 +42,15 @@ final class HMW_Admin {
             'manage_options',
             'heymode-wholesale-api',
             array(__CLASS__, 'render_api_page')
+        );
+
+        add_submenu_page(
+            'heymode-wholesale',
+            'گزارش‌ها',
+            'گزارش‌ها',
+            'manage_options',
+            HMW_Reports_Page::SLUG,
+            array('HMW_Reports_Page', 'render_page')
         );
 
         add_submenu_page(
@@ -109,7 +119,7 @@ final class HMW_Admin {
             <p class="description" id="hmw_prefix_help">پیشوند SKU: محصولاتی که این دامنه وارد می‌کند با همین پیشوند SKU می‌گیرند (مثلاً vsp-8860). اگر انتهایش خط تیره نبود خودکار اضافه می‌شود. فقط حروف انگلیسی، عدد و خط تیره؛ حداکثر ۱۰ نویسه.</p>
             <p class="description">دامنه‌ای که اینجا ثبت شود «آماده فعال‌سازی» است؛ افزونه‌ی همان سایت در اولین اجرا خودکار کلید اختصاصی می‌گیرد. کلید هرگز نمایش داده نمی‌شود.</p>
 
-            <table class="widefat striped" style="max-width:1300px">
+            <div style="overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%"><table class="widefat striped" style="max-width:1300px">
                 <thead><tr><th>دامنه</th><th>وضعیت</th><th>پیشوند SKU</th><th>پیشوند کلید</th><th>ایجاد</th><th>فعال‌سازی</th><th>آخرین ارتباط</th><th>آخرین سینک</th><th>یادداشت</th><th>عملیات</th></tr></thead>
                 <tbody>
                 <?php if (!$sites) : ?><tr><td colspan="10">هنوز سایتی ثبت نشده است.</td></tr><?php endif; ?>
@@ -150,7 +160,7 @@ final class HMW_Admin {
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
-            </table>
+            </table></div>
 
             <h2 style="margin-top:28px">کلید مشترک قدیمی</h2>
             <p>وضعیت: <strong style="color:<?php echo $legacy_on ? '#008a20' : '#b32d2e'; ?>"><?php echo $legacy_on ? 'روشن' : 'خاموش'; ?></strong>

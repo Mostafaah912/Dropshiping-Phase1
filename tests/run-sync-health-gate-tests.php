@@ -66,7 +66,7 @@ hg_reset();
 $GLOBALS['__stub_health_response_override'] = hg_health('running');
 $GLOBALS['__stub_http_response_queue'] = array(hg_ok());
 $m = HCI_Sync::run_daily_sync(true);
-test_assert(hg_delta_calls() === 1 && $m['success'] === true && count($GLOBALS['__fake_as_single_actions']) === 0, 'بروزرسانی دستی همیشه همان لحظه انجام می‌شود');
+test_assert(hg_delta_calls() === 1 && $m['success'] === true && count(array_filter($GLOBALS['__fake_as_single_actions'], static fn (array $x): bool => $x['hook'] !== HCI_Report::HOOK)) === 0, 'بروزرسانی دستی همیشه همان لحظه انجام می‌شود (و هیچ تلاش مجدد زمان‌بندی نمی‌شود؛ فقط ارسال گزارش فروش مرحله ۹ که تلاش مجدد نیست، شاید در صف باشد)');
 
 // مبدا آزاد
 hg_reset();

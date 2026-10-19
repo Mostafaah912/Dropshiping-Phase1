@@ -13,6 +13,21 @@ final class HMW_DB {
         return $wpdb->prefix . 'hmw_client_sites';
     }
 
+    public static function report_daily_table(): string {
+        global $wpdb;
+        return $wpdb->prefix . 'hmw_report_daily';
+    }
+
+    public static function report_days_table(): string {
+        global $wpdb;
+        return $wpdb->prefix . 'hmw_report_days';
+    }
+
+    public static function report_summary_table(): string {
+        global $wpdb;
+        return $wpdb->prefix . 'hmw_report_summary';
+    }
+
     public static function sync_logs_table(): string {
         global $wpdb;
         return $wpdb->prefix . 'hmw_sync_logs';
@@ -122,7 +137,47 @@ final class HMW_DB {
             KEY status (status)
         ) {$charset_collate};";
 
+        // گزارش فروش سایت‌های مشتری (فقط اعداد تجمیعی روزانه؛ بدون هیچ اطلاعات خریدار).
+        $daily = self::report_daily_table();
+        $sql_report_daily = "CREATE TABLE {$daily} (
+            site_id BIGINT UNSIGNED NOT NULL,
+            day DATE NOT NULL,
+            source_product_id BIGINT UNSIGNED NOT NULL,
+            source_variation_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
+            units INT UNSIGNED NOT NULL DEFAULT 0,
+            orders INT UNSIGNED NOT NULL DEFAULT 0,
+            revenue BIGINT UNSIGNED NOT NULL DEFAULT 0,
+            PRIMARY KEY  (site_id,day,source_product_id,source_variation_id),
+            KEY day (day),
+            KEY product_day (source_product_id,day)
+        ) {$charset_collate};";
+        $days = self::report_days_table();
+        $sql_report_days = "CREATE TABLE {$days} (
+            site_id BIGINT UNSIGNED NOT NULL,
+            day DATE NOT NULL,
+            units INT UNSIGNED NOT NULL DEFAULT 0,
+            orders INT UNSIGNED NOT NULL DEFAULT 0,
+            revenue BIGINT UNSIGNED NOT NULL DEFAULT 0,
+            PRIMARY KEY  (site_id,day),
+            KEY day (day)
+        ) {$charset_collate};";
+        $summary = self::report_summary_table();
+        $sql_report_summary = "CREATE TABLE {$summary} (
+            site_id BIGINT UNSIGNED NOT NULL,
+            imported_total INT UNSIGNED NOT NULL DEFAULT 0,
+            current_count INT UNSIGNED NOT NULL DEFAULT 0,
+            removed_count INT UNSIGNED NOT NULL DEFAULT 0,
+            client_version VARCHAR(20) NULL,
+            first_report_at DATETIME NULL,
+            last_report_at DATETIME NULL,
+            last_range_to DATE NULL,
+            PRIMARY KEY  (site_id)
+        ) {$charset_collate};";
+
         dbDelta($sql_products);
+        dbDelta($sql_report_daily);
+        dbDelta($sql_report_days);
+        dbDelta($sql_report_summary);
         dbDelta($sql_logs);
         dbDelta($sql_sites);
         update_option('hmw_db_version', HMW_VERSION, false);

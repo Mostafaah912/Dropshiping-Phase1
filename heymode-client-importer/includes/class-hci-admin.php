@@ -169,6 +169,7 @@ final class HCI_Admin {
                 <button type="submit" class="hci-btn hci-btn--primary"><?php echo HCI_UI::icon('refresh'); ?>بررسی دوباره</button>
             </form>
         </section>
+        <p class="hci-help hci-privacy" data-hci-privacy><?php echo HCI_UI::icon('info'); ?><?php echo esc_html(HCI_Report::PRIVACY_NOTE); ?></p>
         <?php
     }
 
@@ -402,6 +403,10 @@ final class HCI_Admin {
             as_unschedule_all_actions(HCI_Sync::RECONCILE_HOOK);
         }
         HCI_Sync::reset_retry_state();
+        if (function_exists('as_unschedule_all_actions')) {
+            as_unschedule_all_actions(HCI_Report::HOOK);
+        }
+        HCI_Report::reset_state();
 
         $cache_cleared = HCI_Source_Client::clear_all_cache();
         $selection_cleared = self::clear_all_selection_transients();

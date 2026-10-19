@@ -52,6 +52,42 @@ final class HCI_DB {
         update_option('hci_db_version', HCI_VERSION, false);
     }
 
+    // ------------------------------------------------------------------ گزارش فروش
+
+    /** شناسه‌ی محصول هی‌مدِ یک محصول سایت (برای قلم‌های سفارشی که متای محصول ندارند)؛ ۰ اگر نبود. */
+    public static function source_product_id_by_dest(int $dest_product_id): int {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT source_product_id FROM ' . self::product_map_table() . ' WHERE dest_product_id = %d AND source_variation_id IS NULL ORDER BY id DESC LIMIT 1',
+            $dest_product_id
+        ));
+    }
+
+    public static function source_variation_id_by_dest(int $dest_variation_id): int {
+        global $wpdb;
+        return (int) $wpdb->get_var($wpdb->prepare(
+            'SELECT source_variation_id FROM ' . self::product_map_table() . ' WHERE dest_variation_id = %d AND source_variation_id IS NOT NULL ORDER BY id DESC LIMIT 1',
+            $dest_variation_id
+        ));
+    }
+
+    /** ردیف‌های محصول اصلی که ورودشان انجام شده (واردشده، ناقص، یا بعداً حذف‌شده). */
+    public static function reportable_parent_rows(): array {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            'SELECT id, dest_product_id, import_status FROM ' . self::product_map_table() . " WHERE source_variation_id IS NULL AND import_status IN ('" . self::STATUS_IMPORTED . "','" . self::STATUS_PARTIAL . "','" . self::STATUS_REMOVED . "')",
+            ARRAY_A
+        );
+        return is_array($rows) ? $rows : array();
+    }
+
+    /** زمان (UTC) اولین ورود موفق؛ null اگر هنوز چیزی وارد نشده. */
+    public static function first_import_at(): ?string {
+        global $wpdb;
+        $v = $wpdb->get_var('SELECT MIN(created_at) FROM ' . self::product_map_table() . " WHERE import_status IN ('" . self::STATUS_IMPORTED . "','" . self::STATUS_PARTIAL . "','" . self::STATUS_REMOVED . "')");
+        return $v ? (string) $v : null;
+    }
+
     public static function ensure_schema(): void {
         $version = (string) get_option('hci_db_version', '0');
         if (version_compare($version, HCI_VERSION, '<')) {

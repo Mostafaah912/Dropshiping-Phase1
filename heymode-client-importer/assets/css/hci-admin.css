@@ -557,3 +557,7 @@ body.hci-editor-open { overflow: hidden; }
 .hci-app .hci-notices__list .notice, .hci-app .hci-notices__list .updated, .hci-app .hci-notices__list .error { margin: 12px 0 0; max-width: 100%; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .hci-app .hci-notices__chev { transition: none; } }
 @media print { .hci-app .hci-notices { display: none; } }
+
+/* جمله‌ی شفافیت گزارش فروش (صفحه‌ی اتصال و آموزش) */
+.hci-app .hci-privacy, .hci-app .hci-state__privacy { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0; font-size: 16px; line-height: 28px; color: var(--hci-text-2); }
+.hci-app .hci-privacy .hci-icon, .hci-app .hci-state__privacy .hci-icon { flex: none; width: 20px; height: 20px; margin-top: 4px; }

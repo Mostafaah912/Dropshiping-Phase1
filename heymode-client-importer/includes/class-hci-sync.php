@@ -970,6 +970,9 @@ final class HCI_Sync {
         self::push_history($summary);
         update_option(self::RETRY_COUNT_OPTION, $success ? 0 : (int) get_option(self::RETRY_COUNT_OPTION, 0), false);
         update_option(self::SUMMARY_OPTION, $summary, false);
+        if ($success && class_exists('HCI_Report')) {
+            HCI_Report::after_sync(); // ارسال گزارش فروش در پس‌زمینه؛ هرگز خطا یا تأخیر نمی‌آورد
+        }
         return $summary;
     }
 

@@ -22,6 +22,13 @@ final class HMW_Sync {
     private const KICK_GUARD_TRANSIENT = 'hmw_kick_guard';
     private const KICK_GUARD_SECONDS = 30;
 
+    private const STALE_SECONDS = 600;
+    private const MAX_RUN_SECONDS = 21600;
+    private const START_DAY_OPTION = 'hmw_full_start_day';
+    private const ORPHANS_VERSION_OPTION = 'hmw_orphans_closed_ver';
+    private const INCOMPLETE_NOTE_STUCK = 'این اجرا مدت زیادی بدون حرکت ماند و ناتمام بسته شد.';
+    private const INCOMPLETE_NOTE_LONG = 'این اجرا بیش از ۶ ساعت طول کشید و ناتمام بسته شد.';
+
     private static bool $kick_checked = false;
 
     /** فقط برای تست: بودجه‌ی زمانی هر Tick (میلی‌ثانیه). */
@@ -48,6 +55,12 @@ final class HMW_Sync {
         // هر درخواست واقعی (API مشتری‌ها، بازدید عادی، هر صفحه‌ی ادمین) بعد از ارسال پاسخ،
         // اگر Full Sync مدتی بی‌حرکت مانده باشد آن را دوباره راه می‌اندازد.
         add_action('shutdown', array(__CLASS__, 'on_shutdown'));
+
+        // ردیف‌های قدیمیِ «در حال اجرا» که هیچ اجرای فعالی پشتشان نیست، یک بار بسته می‌شوند.
+        if ((string) get_option(self::ORPHANS_VERSION_OPTION, '') !== HMW_VERSION) {
+            self::close_orphan_logs();
+            update_option(self::ORPHANS_VERSION_OPTION, HMW_VERSION, true);
+        }
     }
 
     public static function reset_request_flags_for_tests(): void {
@@ -80,11 +93,12 @@ final class HMW_Sync {
         }
 
         $state = self::get_state();
-        if (($state['status'] ?? 'idle') !== 'running') {
-            return false;
-        }
-        $last = (int) ($state['last_tick_at'] ?? ($state['started_ts'] ?? 0));
-        if ((self::now() - $last) <= self::KICK_IDLE_SECONDS) {
+        if (($state['status'] ?? 'idle') === 'running') {
+            $last = (int) ($state['last_tick_at'] ?? ($state['started_ts'] ?? 0));
+            if ((self::now() - $last) <= self::KICK_IDLE_SECONDS) {
+                return false;
+            }
+        } elseif (!self::due_for_autostart($state)) {
             return false;
         }
         if (get_transient(self::KICK_GUARD_TRANSIENT)) {
@@ -168,6 +182,9 @@ final class HMW_Sync {
             return;
         }
 
+        if (self::tehran_started_today()) {
+            return; // امروز از راه‌اندازی دیگری شروع شده؛ دوبار شروع نمی‌شود
+        }
         $result = self::start_full_sync('cron');
         if (!empty($result['success'])) {
             $tick = self::tick_full();
@@ -206,16 +223,130 @@ final class HMW_Sync {
 
     /** یک Tick از هر مسیری که فراخوانی شود (Loopback، درخواست‌ها، دکمه‌ی ادمین). */
     public static function drive(string $source = 'request'): array {
-        $state = self::get_state();
+        self::close_orphan_logs();
+        $recovered = self::recover($source);
+        $state = $recovered['state'];
+
         if (($state['status'] ?? 'idle') !== 'running') {
-            return array('ran' => false, 'state' => $state);
+            // بعد از بستن اجرای بیش از ۶ ساعته، اجرای تازه بدون توجه به «امروز شروع شده» آغاز می‌شود.
+            if (!$recovered['restart'] && !self::due_for_autostart($state)) {
+                return array('ran' => false, 'state' => $state);
+            }
+            $started = self::start_full_sync('system');
+            if (empty($started['success'])) {
+                return array('ran' => false, 'state' => self::get_state());
+            }
         }
+
         $result = self::tick_full();
         $ran = empty($result['busy']);
         if ($ran && (($result['state']['status'] ?? 'idle') === 'running')) {
             self::continue_chain();
         }
-        return array('ran' => $ran, 'state' => $result['state'] ?? $state, 'source' => $source);
+        return array('ran' => $ran, 'state' => $result['state'] ?? self::get_state(), 'source' => $source);
+    }
+
+    /** زمان آخرین حرکت واقعی (ثانیه‌ی یونیکس)؛ برای State قدیمی بدون این فیلد، زمان شروع. */
+    public static function last_tick_at(array $state): int {
+        $last = (int) ($state['last_tick_at'] ?? 0);
+        return $last > 0 ? $last : self::started_ts($state);
+    }
+
+    public static function started_ts(array $state): int {
+        if (!empty($state['started_ts'])) {
+            return (int) $state['started_ts'];
+        }
+        $t = !empty($state['started_at']) ? strtotime((string) $state['started_at'] . ' UTC') : false;
+        return $t ? (int) $t : 0;
+    }
+
+    public static function is_stale(array $state, ?int $now = null): bool {
+        if (($state['status'] ?? 'idle') !== 'running') {
+            return false;
+        }
+        return (($now ?? self::now()) - self::last_tick_at($state)) > self::STALE_SECONDS;
+    }
+
+    /**
+     * اجرای گیرکرده را درست می‌کند: بیش از ۶ ساعت ⇒ ناتمام بسته می‌شود (و در صورت
+     * سررسید اجرای تازه شروع می‌شود)؛ بیش از ۱۰ دقیقه بی‌حرکتی ⇒ قفل آزاد می‌شود و
+     * از همان Checkpoint ادامه می‌دهد (از اول شروع نمی‌شود).
+     */
+    private static function recover(string $source): array {
+        $state = self::get_state();
+        if (($state['status'] ?? 'idle') !== 'running') {
+            return array('state' => $state, 'restart' => false);
+        }
+        $now = self::now();
+        $started = self::started_ts($state);
+
+        if ($started > 0 && ($now - $started) > self::MAX_RUN_SECONDS) {
+            self::finish_log($state, 'incomplete', self::INCOMPLETE_NOTE_LONG);
+            $state['status'] = 'incomplete';
+            self::unschedule_full_continue();
+            delete_transient(self::LOCK_TRANSIENT);
+            update_option(self::FULL_STATE_OPTION, $state, false);
+            return array('state' => $state, 'restart' => HMW_Source_API::is_configured());
+        }
+
+        if (self::is_stale($state, $now)) {
+            delete_transient(self::LOCK_TRANSIENT);
+            $state['resume_count'] = (int) ($state['resume_count'] ?? 0) + 1;
+            $state['resumed_at'] = $now;
+            // خط لاگ همین ردیفِ جدول «چند Full Sync آخر» (error_log سرور عمداً استفاده نمی‌شود).
+            $state['notes'] = array_slice(array_merge((array) ($state['notes'] ?? array()), array('ادامه پیدا کرد چون متوقف مانده بود (راه‌انداز: ' . $source . ')')), -5);
+            update_option(self::FULL_STATE_OPTION, $state, false);
+            self::update_log_progress($state);
+        }
+        return array('state' => $state, 'restart' => false);
+    }
+
+    /** ردیف‌های «در حال اجرا»ی بدون اجرای فعال (و قدیمی‌تر از ۱۰ دقیقه) را «ناتمام» می‌بندد. */
+    public static function close_orphan_logs(): int {
+        global $wpdb;
+        $state = self::get_state();
+        $active = (($state['status'] ?? 'idle') === 'running') ? (string) ($state['run_uuid'] ?? '') : '';
+        $now = self::now();
+        $closed = $wpdb->query($wpdb->prepare(
+            'UPDATE ' . HMW_DB::sync_logs_table() . " SET status = 'incomplete', finished_at = %s, error_summary = %s WHERE sync_type = 'full' AND status = 'running' AND started_at < %s AND run_uuid <> %s",
+            gmdate('Y-m-d H:i:s', $now),
+            self::INCOMPLETE_NOTE_STUCK,
+            gmdate('Y-m-d H:i:s', $now - self::STALE_SECONDS),
+            $active
+        ));
+        return is_int($closed) ? $closed : 0;
+    }
+
+    /** ساعت ۰۴:۰۰ تهرانِ امروز گذشته، امروز هنوز شروع نشده و چیزی در حال اجرا نیست؟ */
+    public static function due_for_autostart(?array $state = null): bool {
+        $state = $state ?? self::get_state();
+        if (($state['status'] ?? 'idle') === 'running') {
+            return false;
+        }
+        if (self::tehran_started_today()) {
+            return false;
+        }
+        return self::tehran_after_four() && HMW_Source_API::is_configured();
+    }
+
+    private static function tehran_after_four(): bool {
+        $tz = new DateTimeZone(HMW_TIMEZONE);
+        $now = (new DateTimeImmutable('@' . self::now()))->setTimezone($tz);
+        return $now >= $now->setTime(4, 0, 0);
+    }
+
+    private static function tehran_today(): string {
+        return (new DateTimeImmutable('@' . self::now()))->setTimezone(new DateTimeZone(HMW_TIMEZONE))->format('Y-m-d');
+    }
+
+    private static function tehran_started_today(): bool {
+        return (string) get_option(self::START_DAY_OPTION, '') === self::tehran_today();
+    }
+
+    private static function mark_started_today(): void {
+        if (self::tehran_after_four()) {
+            update_option(self::START_DAY_OPTION, self::tehran_today(), true);
+        }
     }
 
     public static function make_token(?int $now = null): string {
@@ -363,6 +494,7 @@ final class HMW_Sync {
             'last_tick_at' => self::now(),
         );
         update_option(self::FULL_STATE_OPTION, $state, false);
+        self::mark_started_today();
         return array('success' => true, 'state' => $state);
     }
 
@@ -375,6 +507,7 @@ final class HMW_Sync {
         self::unschedule_full_continue();
         $state['status'] = 'cancelled';
         update_option(self::FULL_STATE_OPTION, $state, false);
+        self::mark_started_today();
         return array('success' => true, 'state' => $state);
     }
 
@@ -771,14 +904,14 @@ final class HMW_Sync {
                 'products_unchanged' => (int) ($state['products_unchanged'] ?? 0),
                 'products_deactivated' => (int) ($state['products_deactivated'] ?? 0),
                 'errors_count' => (int) ($state['errors_count'] ?? 0),
-                'error_summary' => !empty($state['errors']) ? implode("\n", array_slice((array) $state['errors'], -10)) : null,
+                'error_summary' => !empty($state['errors']) ? implode("\n", array_slice((array) $state['errors'], -10)) : (!empty($state['notes']) ? implode("\n", (array) $state['notes']) : null),
                 'api_requests' => (int) ($state['api_requests'] ?? 0),
             ),
             array('id' => $log_id)
         );
     }
 
-    private static function finish_log(array $state, string $status): void {
+    private static function finish_log(array $state, string $status, ?string $note = null): void {
         global $wpdb;
         $log_id = (int) ($state['log_id'] ?? 0);
         if (!$log_id) {
@@ -802,7 +935,7 @@ final class HMW_Sync {
                 'products_unchanged' => (int) ($state['products_unchanged'] ?? 0),
                 'products_deactivated' => (int) ($state['products_deactivated'] ?? 0),
                 'errors_count' => (int) ($state['errors_count'] ?? 0),
-                'error_summary' => !empty($state['errors']) ? implode("\n", array_slice((array) $state['errors'], -10)) : null,
+                'error_summary' => !empty($state['errors']) ? implode("\n", array_slice((array) $state['errors'], -10)) : ($note ?? (!empty($state['notes']) ? implode("\n", (array) $state['notes']) : null)),
                 'error_details' => !empty($state['errors']) ? wp_json_encode($state['errors'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) : null,
                 'api_requests' => (int) ($state['api_requests'] ?? 0),
             ),

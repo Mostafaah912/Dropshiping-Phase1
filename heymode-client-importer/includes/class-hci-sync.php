@@ -704,33 +704,8 @@ final class HCI_Sync {
             ), false);
         }
 
-        // Full Sync ساعت ۰۴:۰۰ مبدا ممکن است طول بکشد؛ اگر مبدا واقعاً در حال حرکت
-        // است فقط «یک بار» (۵ دقیقه) صبر می‌کنیم و بعد بی‌خیال می‌شویم چون Cursor امن
-        // است. اگر مبدا گیرکرده باشد (بیش از ۱۰ دقیقه بدون حرکت) اصلاً صبر نمی‌کنیم.
-        // دستی هیچ‌وقت منتظر نمی‌ماند.
-        if (!$manual && (int) get_option(self::RETRY_COUNT_OPTION, 0) < 1) {
-            $health = HCI_Source_Client::get_source_health();
-            if (!empty($health['success']) && $health['full_sync_status'] === 'running' && empty($health['stale'])) {
-                self::schedule_retry();
-                return self::finish(array(
-                    'started_at' => $request_started_at,
-                    'manual' => $manual,
-                    'success' => false,
-                    'deferred' => true,
-                    'checked' => 0,
-                    'price_updated' => 0,
-                    'stock_updated' => 0,
-                    'deactivated' => 0,
-                    'errors' => 0,
-                    'message' => 'هی‌مد در حال بروزرسانی اطلاعات خودش است؛ چند دقیقه بعد خودکار دوباره امتحان می‌شود.',
-                    'code' => 'deferred',
-                    'kind' => $kind,
-                    'cursor_before' => $cursor,
-                    'cursor_advanced' => false,
-                    'error_samples' => array(),
-                ), false);
-            }
-        }
+        // Full Sync مبدا (حتی در حال حرکت) مانع بروزرسانی نمی‌شود: Delta رکوردهای کامل و
+        // سازگار می‌دهد و Cursor امن است، پس هرگز صبر نمی‌کنیم و ردیف «ناتمام» نمی‌سازیم.
 
         $result = HCI_Source_Client::get_delta_products($cursor);
 

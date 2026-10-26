@@ -110,6 +110,53 @@ $p0 = ad_state()['page'];
 HMW_Sync::tick_full();
 test_assert(ad_state()['page'] === $p0 + 1, 'با بودجه‌ی صفر هم دقیقاً یک صفحه پیش رفت (حلقه‌ی بی‌پیشرفت ندارد)');
 
+// ---------------------------------------------------------------------------
+test_section('۲-الف) راه‌انداز دوم از دل درخواست‌های واقعی (مشتری، بازدید، ادمین)');
+$w = hmw_h_reset(AD_PRODUCTS);
+HMW_Sync::start_full_sync('manual');
+$t0 = (int) ad_state()['last_tick_at'];
+HMW_Sync::set_now_for_tests($t0 + 30);
+HMW_Sync::reset_request_flags_for_tests();
+$sent = $GLOBALS['__net_sent'];
+test_assert(HMW_Sync::maybe_kick() === false && $GLOBALS['__net_sent'] === $sent, 'آخرین حرکت ۳۰ ثانیه پیش ⇒ کاری نمی‌کند');
+HMW_Sync::set_now_for_tests($t0 + 90);
+HMW_Sync::reset_request_flags_for_tests();
+test_assert(HMW_Sync::maybe_kick() === true && $GLOBALS['__net_sent'] === $sent + 1, 'آخرین حرکت ۹۰ ثانیه پیش ⇒ دقیقاً یک Loopback');
+test_assert(ad_state()['page'] === 1, 'خودِ درخواست اصلی Tick اجرا نکرد (پاسخ کند نمی‌شود)');
+HMW_Sync::reset_request_flags_for_tests();
+test_assert(HMW_Sync::maybe_kick() === false && $GLOBALS['__net_sent'] === $sent + 1, 'درخواست بعدیِ کمتر از ۳۰ ثانیه، Loopback تکراری نمی‌سازد');
+hmw_h_pump(); // Loopback می‌رسد و زنجیره تا پایان می‌رود
+test_assert(ad_state()['status'] === 'success', 'Full Sync بدون صفحه‌ی ادمین و فقط با یک درخواست مشتری کامل شد');
+
+$w = hmw_h_reset(AD_PRODUCTS);
+HMW_Sync::start_full_sync('manual');
+HMW_Sync::set_now_for_tests((int) ad_state()['last_tick_at'] + 500);
+$_REQUEST['action'] = 'hmw_full_kick';
+HMW_Sync::reset_request_flags_for_tests();
+test_assert(HMW_Sync::maybe_kick() === false, 'خودِ درخواست راه‌انداز، راه‌انداز تازه نمی‌سازد');
+unset($_REQUEST['action']);
+
+$w = hmw_h_reset(AD_PRODUCTS);
+$w->query("INSERT INTO wp_hmw_products (source_product_id, name) VALUES (1,'x')");
+test_assert((function () { HMW_Sync::reset_request_flags_for_tests(); return HMW_Sync::maybe_kick(); })() === false, 'وقتی Full Sync در حال اجرا نیست هیچ کاری نمی‌شود');
+
+// Loopback خراب + میزبان با fastcgi_finish_request: خودِ Tick بعد از ارسال پاسخ اجرا می‌شود
+$GLOBALS['__fcgi_calls'] = 0;
+if (!function_exists('fastcgi_finish_request')) {
+    function fastcgi_finish_request(): bool { $GLOBALS['__fcgi_calls']++; return true; }
+}
+$w = hmw_h_reset(AD_PRODUCTS);
+$GLOBALS['__net_error'] = true;
+HMW_Sync::start_full_sync('manual');
+HMW_Sync::dispatch_loopback(); // خراب ثبت می‌شود
+$t0 = (int) ad_state()['last_tick_at'];
+HMW_Sync::set_now_for_tests($t0 + 200);
+HMW_Sync::reset_request_flags_for_tests();
+$p0 = ad_state()['page'];
+test_assert(HMW_Sync::maybe_kick() === true && $GLOBALS['__fcgi_calls'] === 1, 'ابتدا پاسخ کامل ارسال می‌شود (fastcgi_finish_request)');
+test_assert(ad_state()['page'] > $p0, 'سپس یک Tick اجرا شد');
+HMW_Sync::set_now_for_tests(null);
+
 echo "\n=== جمع‌بندی ===\n";
 echo "PASS: {$GLOBALS['__test_passes']}\n";
 echo "FAIL: {$GLOBALS['__test_failures']}\n";

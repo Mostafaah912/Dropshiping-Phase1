@@ -18,6 +18,11 @@ final class HMW_Sync {
     private const LB_OK_OPTION = 'hmw_loopback_ok_at';
     private const LB_ERROR_OPTION = 'hmw_loopback_error';
     private const LB_FAIL_AFTER = 90;
+    private const KICK_IDLE_SECONDS = 60;
+    private const KICK_GUARD_TRANSIENT = 'hmw_kick_guard';
+    private const KICK_GUARD_SECONDS = 30;
+
+    private static bool $kick_checked = false;
 
     /** فقط برای تست: بودجه‌ی زمانی هر Tick (میلی‌ثانیه). */
     private static ?int $budget_override_ms = null;
@@ -40,6 +45,68 @@ final class HMW_Sync {
     public static function init(): void {
         add_action('wp_ajax_nopriv_' . self::KICK_ACTION, array(__CLASS__, 'ajax_kick'));
         add_action('wp_ajax_' . self::KICK_ACTION, array(__CLASS__, 'ajax_kick'));
+        // هر درخواست واقعی (API مشتری‌ها، بازدید عادی، هر صفحه‌ی ادمین) بعد از ارسال پاسخ،
+        // اگر Full Sync مدتی بی‌حرکت مانده باشد آن را دوباره راه می‌اندازد.
+        add_action('shutdown', array(__CLASS__, 'on_shutdown'));
+    }
+
+    public static function reset_request_flags_for_tests(): void {
+        self::$kick_checked = false;
+    }
+
+    public static function on_shutdown(): void {
+        try {
+            self::maybe_kick();
+        } catch (\Throwable $e) {
+            // راه‌انداز کمکی هرگز نباید پاسخ درخواست اصلی را خراب کند.
+        }
+    }
+
+    /**
+     * راه‌انداز دوم: اگر Full Sync در حال اجراست و بیش از ۶۰ ثانیه حرکتی نبوده،
+     * یک Loopback غیرمسدودکننده می‌فرستد. فقط وقتی Loopback خراب است و میزبان
+     * fastcgi_finish_request دارد، خودِ Tick بعد از ارسال پاسخ اجرا می‌شود؛ در هر دو حالت
+     * پاسخ درخواست اصلی کند نمی‌شود.
+     */
+    public static function maybe_kick(): bool {
+        if (self::$kick_checked) {
+            return false;
+        }
+        self::$kick_checked = true;
+
+        $action = isset($_REQUEST['action']) ? (string) $_REQUEST['action'] : '';
+        if ($action === self::KICK_ACTION || $action === 'hmw_full_tick') {
+            return false; // خودِ راه‌اندازها
+        }
+
+        $state = self::get_state();
+        if (($state['status'] ?? 'idle') !== 'running') {
+            return false;
+        }
+        $last = (int) ($state['last_tick_at'] ?? ($state['started_ts'] ?? 0));
+        if ((self::now() - $last) <= self::KICK_IDLE_SECONDS) {
+            return false;
+        }
+        if (get_transient(self::KICK_GUARD_TRANSIENT)) {
+            return false;
+        }
+        set_transient(self::KICK_GUARD_TRANSIENT, self::now(), self::KICK_GUARD_SECONDS);
+
+        $can_finish = function_exists('fastcgi_finish_request');
+        if ($can_finish) {
+            fastcgi_finish_request(); // پاسخ مشتری همین‌جا کامل ارسال شده است
+        }
+        if (!self::loopback_status()['failed']) {
+            self::dispatch_loopback();
+            self::schedule_full_continue();
+            return true;
+        }
+        self::schedule_full_continue();
+        if ($can_finish) {
+            self::drive('request');
+            return true;
+        }
+        return false;
     }
 
     public static function activate(): void {

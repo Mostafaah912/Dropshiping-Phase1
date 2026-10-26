@@ -8,6 +8,7 @@ final class HMW_Admin {
         add_action('admin_post_hmw_test_connection', array(__CLASS__, 'handle_test_connection'));
         add_action('admin_post_hmw_start_full_sync', array(__CLASS__, 'handle_start_full_sync'));
         add_action('admin_post_hmw_cancel_full_sync', array(__CLASS__, 'handle_cancel_full_sync'));
+        add_action('admin_post_hmw_resume_full_sync', array(__CLASS__, 'handle_resume_full_sync'));
         add_action('admin_post_hmw_generate_api_key', array(__CLASS__, 'handle_generate_api_key'));
         add_action('admin_post_hmw_revoke_api_key', array(__CLASS__, 'handle_revoke_api_key'));
         add_action('admin_post_hmw_save_api_ip_allowlist', array(__CLASS__, 'handle_save_api_ip_allowlist'));
@@ -286,6 +287,7 @@ final class HMW_Admin {
 
             <?php if ($notice === 'full_started') : ?><div class="notice notice-success is-dismissible"><p>Full Sync شروع شد.</p></div><?php endif; ?>
             <?php if ($notice === 'full_cancelled') : ?><div class="notice notice-warning is-dismissible"><p>Full Sync لغو شد.</p></div><?php endif; ?>
+            <?php if ($notice === 'full_resumed') : ?><div class="notice notice-success is-dismissible"><p>بروزرسانی دوباره راه افتاد و خودش ادامه پیدا می‌کند.</p></div><?php endif; ?>
             <?php if ($notice === 'error') : ?><div class="notice notice-error is-dismissible"><p>اجرای Full Sync شروع نشد. جزئیات در لاگ Sync ثبت می‌شود.</p></div><?php endif; ?>
 
             <table class="widefat striped" style="max-width:1100px;margin:0 0 22px">
@@ -331,14 +333,8 @@ final class HMW_Admin {
                 <?php endif; ?>
             </div>
 
-            <h2>وضعیت Cron و Full Sync</h2>
-            <table class="widefat striped" style="max-width:1100px;margin:0 0 20px">
-                <tbody>
-                    <tr><td style="width:260px"><strong>وضعیت فعلی</strong></td><td><?php echo esc_html($full['status'] ?? 'idle'); ?></td></tr>
-                    <tr><td><strong>Cron بعدی</strong></td><td><?php echo $next_cron ? esc_html(wp_date('Y-m-d H:i:s', $next_cron, new DateTimeZone(HMW_TIMEZONE))) . ' (تهران)' : 'تنظیم نشده'; ?></td></tr>
-                    <tr><td><strong>الگوی اجرا</strong></td><td>Products → Variationها → ثبت و به‌روزرسانی جدول → پایان Full Sync؛ در Cron ادامه به‌صورت خودکار انجام می‌شود.</td></tr>
-                </tbody>
-            </table>
+            <h2>وضعیت بروزرسانی</h2>
+            <?php echo self::render_full_sync_status($full, $next_cron ? (int) $next_cron : 0); // phpcs:ignore WordPress.Security.EscapeOutput -- خروجی داخل متد escape شده ?>
 
             <h2>چند Full Sync آخر</h2>
             <table class="widefat striped" style="max-width:1100px;margin:0 0 20px">
@@ -356,7 +352,7 @@ final class HMW_Admin {
                         <tr>
                             <td><?php echo esc_html($fmt_log($log_row['started_at'] ?? '')); ?></td>
                             <td><?php echo esc_html($fmt_log($log_row['finished_at'] ?? '')); ?></td>
-                            <td><?php echo esc_html((string) ($log_row['status'] ?? '')); ?></td>
+                            <td><?php echo esc_html(HMW_Sync::status_label((string) ($log_row['status'] ?? ''))); ?></td>
                             <td><?php echo esc_html((string) (int) ($log_row['products_fetched'] ?? 0)); ?></td>
                             <td><?php echo esc_html((string) (int) ($log_row['products_updated'] ?? 0)); ?></td>
                             <td><?php echo esc_html((string) (int) ($log_row['products_deactivated'] ?? 0)); ?></td>
@@ -405,6 +401,8 @@ final class HMW_Admin {
             }
             function tick(){
                 if(stopped)return;
+                // فقط برای نمایش پیشرفت و سریع‌تر شدن؛ ادامه‌ی کار به این صفحه بستگی ندارد.
+                if(document.visibilityState !== 'visible'){ setTimeout(tick, 2000); return; }
                 const body = new URLSearchParams();
                 body.set('action', 'hmw_full_tick');
                 body.set('_ajax_nonce', nonce);
@@ -413,6 +411,8 @@ final class HMW_Admin {
                 .then(d => {
                     if(!d || !d.success) throw new Error(d && d.data && d.data.message ? d.data.message : 'خطای نامشخص');
                     render(d.data.state);
+                    const lt = document.getElementById('hmw-last-tick');
+                    if(lt){ lt.textContent = 'همین الان'; }
                     if(d.data.finished){
                         stopped = true;
                         document.getElementById('hmw-message').textContent = 'Full Sync پایان یافت. صفحه را Refresh کنید.';
@@ -422,6 +422,7 @@ final class HMW_Admin {
                 })
                 .catch(e => { stopped = true; document.getElementById('hmw-message').textContent = 'خطا: '+e.message; });
             }
+            document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'visible'){ tick(); } });
             render(<?php echo wp_json_encode($full); ?>);
             tick();
         })();
@@ -630,6 +631,64 @@ final class HMW_Admin {
         HMW_Sync::cancel_full_sync();
         wp_safe_redirect(add_query_arg(array('page' => 'heymode-wholesale', 'hmw_notice' => 'full_cancelled'), admin_url('admin.php')));
         exit;
+    }
+
+    public static function handle_resume_full_sync(): void {
+        self::guard('hmw_resume_full_sync');
+        HMW_Sync::resume_now();
+        wp_safe_redirect(add_query_arg(array('page' => 'heymode-wholesale', 'hmw_notice' => 'full_resumed'), admin_url('admin.php')));
+        exit;
+    }
+
+    /**
+     * جعبه‌ی وضعیت بروزرسانی با متن ساده‌ی فارسی. صفحه‌ی ادمین موتور اصلی نیست؛
+     * این جعبه فقط نشان می‌دهد چه شده و در صورت گیرکردن دکمه‌ی «ادامه بده» می‌دهد.
+     */
+    public static function render_full_sync_status(array $full, int $next_cron = 0): string {
+        $now = HMW_Sync::now();
+        $tz = new DateTimeZone(HMW_TIMEZONE);
+        $status = (string) ($full['status'] ?? 'idle');
+        $running = $status === 'running';
+        $last = HMW_Sync::last_tick_at($full);
+        $idle_for = $last > 0 ? max(0, $now - $last) : 0;
+        $stale = HMW_Sync::is_stale($full, $now);
+        $digits = static fn (string $t): string => HMW_Jalali::digits($t);
+
+        $html = '<div id="hmw-status-box" dir="rtl" style="max-width:1100px;margin:0 0 20px">';
+        $html .= '<table class="widefat striped"><tbody>';
+        $html .= '<tr><td style="width:260px"><strong>وضعیت فعلی</strong></td><td id="hmw-state-label">' . esc_html(HMW_Sync::status_label($status)) . '</td></tr>';
+        if ($running) {
+            $html .= '<tr><td><strong>پیشرفت تقریبی</strong></td><td>' . esc_html($digits((string) HMW_Sync::progress_percent($full)) . '٪') . '</td></tr>';
+        }
+        if ($last > 0 && ($running || $status === 'success')) {
+            $at = $digits(wp_date('H:i', $last, $tz));
+            $html .= '<tr><td><strong>آخرین حرکت</strong></td><td><span id="hmw-last-tick">' . esc_html(HMW_Sync::relative_fa($idle_for)) . '</span> <small style="color:#646970">(ساعت ' . esc_html($at) . ' به وقت تهران)</small></td></tr>';
+        }
+        $html .= '<tr><td><strong>اجرای خودکار بعدی</strong></td><td>' . ($next_cron ? esc_html($digits(wp_date('Y-m-d H:i', $next_cron, $tz))) . ' (تهران)' : 'تنظیم نشده') . '</td></tr>';
+        $html .= '</tbody></table>';
+
+        if ($running && !$stale && $idle_for < 120) {
+            $html .= '<p style="font-weight:600">بروزرسانی در حال انجام است و خودش ادامه پیدا می‌کند. لازم نیست این صفحه باز بماند.</p>';
+        } elseif ($running && !$stale) {
+            $html .= '<p>بروزرسانی کمی کند شده؛ خودش دوباره ادامه پیدا می‌کند.</p>';
+        } elseif ($stale) {
+            $html .= '<div class="notice notice-warning inline"><p>بروزرسانی خودکار مدتی است متوقف مانده.</p>'
+                . '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:0 0 10px">'
+                . '<input type="hidden" name="action" value="hmw_resume_full_sync">' . wp_nonce_field('hmw_resume_full_sync', '_wpnonce', true, false)
+                . '<button type="submit" class="button button-primary">ادامه بده</button></form></div>';
+        }
+
+        $loopback = HMW_Sync::loopback_status();
+        $no_real_cron = defined('DISABLE_WP_CRON') && DISABLE_WP_CRON && !HMW_Sync::cron_seen_recently();
+        if ($loopback['failed'] || $no_real_cron) {
+            $cmd = 'wget -q -O - "' . home_url('/wp-cron.php?doing_wp_cron') . '" >/dev/null 2>&1';
+            $html .= '<div class="notice notice-info inline"><p>برای اطمینان بیشتر، در هاست یک وظیفه‌ی زمان‌بندی‌شده (Cron Job) هر ۱ دقیقه بسازید.</p>'
+                . '<p>این دستور را در کادر دستور وظیفه بگذارید:</p>'
+                . '<p style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="text" readonly id="hmw-cron-cmd" dir="ltr" style="flex:1;min-width:260px;font-family:monospace" value="' . esc_attr($cmd) . '" onclick="this.select()">'
+                . '<button type="button" class="button" onclick="var i=document.getElementById(\'hmw-cron-cmd\');i.select();try{navigator.clipboard.writeText(i.value);}catch(e){document.execCommand(\'copy\');}this.textContent=\'کپی شد\';">کپی</button></p></div>';
+        }
+        $html .= '</div>';
+        return $html;
     }
 
     public static function ajax_full_tick(): void {

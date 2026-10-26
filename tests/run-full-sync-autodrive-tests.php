@@ -276,6 +276,111 @@ HMW_Sync::start_full_sync('manual');
 test_assert(get_option('hmw_full_start_day', '') === '', 'شروع دستیِ قبل از ۰۴:۰۰ «اجرای امروز» حساب نمی‌شود');
 HMW_Sync::set_now_for_tests(null);
 
+// ---------------------------------------------------------------------------
+test_section('۴ و ۹) جعبه‌ی وضعیت در صفحه‌ی ادمین: متن ساده، ارقام فارسی، RTL، هشدار و دکمه‌ی «ادامه بده»');
+const AD_FORBIDDEN = array('Import', 'Draft', 'Cursor', 'Transient', 'UTC', 'API', 'Cron', 'WP-CLI', 'Sync', 'Retry', 'SKU', 'Variation', 'Snapshot', 'Loopback', 'Tick', 'Action Scheduler', 'Rate Limit', 'HTML', 'README');
+const AD_RUDE = array('نمی‌فهمید', 'نمی‌دانید', 'نمی‌دانی', 'نمی‌فهمی', 'نفهمیدید', 'اشتباه کردید', 'اشتباه کردی', 'اشتباه زدید', 'بلد نیستید', 'بلد نیستی', 'غلط وارد', 'غلط زدید', 'درست وارد کنید', 'درست وارد کن', 'بی‌سواد', 'نادان', 'خراب کردید', 'مقصر شما');
+function ad_visible(string $html): string {
+    $t = preg_replace('#<input\b[^>]*>#i', ' ', $html) ?? $html;
+    $t = str_replace('(Cron Job)', '(وظیفه‌ی زمان‌بندی‌شده)', $t); // تنها عبارت انگلیسیِ خواسته‌شده در متن توصیه
+    return html_entity_decode(strip_tags($t), ENT_QUOTES, 'UTF-8');
+}
+function ad_plain_ok(string $label, string $html): void {
+    $text = ad_visible($html);
+    $bad = array_filter(AD_FORBIDDEN, static fn (string $w): bool => stripos($text, $w) !== false);
+    test_assert($bad === array(), "[$label] بدون اصطلاح فنی" . ($bad ? ': ' . implode('، ', $bad) : ''));
+    $flat = str_replace("\u{200C}", '', $text);
+    $rude = array_filter(AD_RUDE, static fn (string $p): bool => mb_strpos($flat, str_replace("\u{200C}", '', $p)) !== false);
+    test_assert($rude === array(), "[$label] بدون عبارت نامؤدبانه");
+    test_assert(preg_match('/[0-9]/', $text) === 0, "[$label] همه‌ی ارقام فارسی‌اند");
+    test_assert(strpos($html, 'dir="rtl"') !== false, "[$label] راست‌به‌چپ است");
+}
+
+$GLOBALS['__test_home_url'] = 'https://wholesale.heymode.ir';
+$w = hmw_h_reset(AD_PRODUCTS);
+$base = 1_800_000_000;
+HMW_Sync::set_now_for_tests($base);
+HMW_Sync::start_full_sync('manual');
+HMW_Sync::tick_full();
+$run = ad_state();
+
+HMW_Sync::set_now_for_tests($base + 30);
+$html = HMW_Admin::render_full_sync_status($run, $base + 86400);
+test_assert(strpos($html, 'چند ثانیه پیش') !== false && strpos($html, 'بروزرسانی در حال انجام است و خودش ادامه پیدا می‌کند. لازم نیست این صفحه باز بماند.') !== false, 'آخرین حرکت کمتر از ۲ دقیقه: پیام «لازم نیست این صفحه باز بماند»');
+test_assert(strpos($html, 'ادامه بده') === false, 'دکمه‌ی «ادامه بده» در حالت عادی نیست');
+test_assert(strpos($html, 'در حال اجرا') !== false && strpos($html, 'پیشرفت تقریبی') !== false, 'وضعیت و پیشرفت تقریبی نشان داده می‌شود');
+ad_plain_ok('در حال انجام', $html);
+
+HMW_Sync::set_now_for_tests($base + 180);
+$html = HMW_Admin::render_full_sync_status($run, 0);
+test_assert(strpos($html, '<span id="hmw-last-tick">۳ دقیقه پیش</span>') !== false, '«آخرین حرکت: ۳ دقیقه پیش» با رقم فارسی');
+test_assert(strpos($html, 'ادامه بده') === false && strpos($html, 'متوقف مانده') === false, 'بین ۲ تا ۱۰ دقیقه هشدار نیست');
+ad_plain_ok('کمی کند', $html);
+
+HMW_Sync::set_now_for_tests($base + 11 * 60);
+$html = HMW_Admin::render_full_sync_status($run, 0);
+test_assert(strpos($html, 'بروزرسانی خودکار مدتی است متوقف مانده') !== false, 'بیش از ۱۰ دقیقه: هشدار ملایم');
+test_assert(strpos($html, '>ادامه بده</button>') !== false && strpos($html, 'value="hmw_resume_full_sync"') !== false, 'دکمه‌ی «ادامه بده» با نانس');
+test_assert(strpos($html, 'بروزرسانی در حال انجام است و خودش') === false, 'پیام اطمینان‌بخش با هشدار هم‌زمان نیست');
+test_assert(strpos($html, '<span id="hmw-last-tick">۱۱ دقیقه پیش</span>') !== false, 'آخرین حرکت: ۱۱ دقیقه پیش');
+ad_plain_ok('گیرکرده', $html);
+
+// توصیه‌ی Cron Job
+test_assert(strpos($html, 'Cron Job') === false, 'وقتی Loopback سالم است توصیه‌ی Cron Job نیست');
+$GLOBALS['__net_error'] = true;
+HMW_Sync::dispatch_loopback();
+$html = HMW_Admin::render_full_sync_status($run, 0);
+test_assert(strpos($html, 'برای اطمینان بیشتر، در هاست یک وظیفه‌ی زمان‌بندی‌شده (Cron Job) هر ۱ دقیقه بسازید.') !== false, 'Loopback خراب ⇒ توصیه‌ی ساده نشان داده می‌شود');
+test_assert(strpos($html, 'value="wget -q -O - &quot;https://wholesale.heymode.ir/wp-cron.php?doing_wp_cron&quot; &gt;/dev/null 2&gt;&amp;1"') !== false, 'دستور آماده با آدرس خودِ سایت داخل کادر قابل‌کپی است');
+test_assert(strpos($html, 'readonly') !== false && strpos($html, 'navigator.clipboard') !== false, 'کادر فقط‌خواندنی با دکمه‌ی کپی');
+ad_plain_ok('توصیه‌ی Cron Job', $html);
+
+// وضعیت‌های دیگر
+foreach (array('success', 'error', 'cancelled', 'incomplete', 'idle') as $st) {
+    $h = HMW_Admin::render_full_sync_status(array('status' => $st, 'last_tick_at' => $base), 0);
+    ad_plain_ok('وضعیت ' . $st, $h);
+}
+test_assert(HMW_Sync::status_label('incomplete') === 'ناتمام' && HMW_Sync::status_label('running') === 'در حال اجرا', 'برچسب‌های فارسی وضعیت');
+
+// polling فقط وقتی صفحه دیده می‌شود
+$admin_src = (string) file_get_contents(HMW_REPO_ROOT . '/includes/class-hmw-admin.php');
+test_assert(strpos($admin_src, "document.visibilityState !== 'visible'") !== false && strpos($admin_src, "addEventListener('visibilitychange'") !== false, 'Polling فقط وقتی صفحه دیده می‌شود کار می‌کند');
+test_assert(strpos($admin_src, 'hmw_full_tick') !== false, 'Polling برای نمایش و سرعت همچنان هست');
+
+// ابزارها
+test_assert(HMW_Sync::relative_fa(3) === 'چند ثانیه پیش' && HMW_Sync::relative_fa(180) === '۳ دقیقه پیش' && HMW_Sync::relative_fa(7300) === '۲ ساعت پیش' && HMW_Sync::relative_fa(3 * 86400) === '۳ روز پیش', 'زمان نسبی با ارقام فارسی');
+test_assert(HMW_Sync::progress_percent(array('status' => 'running', 'phase' => 'products', 'page' => 16, 'total_pages' => 30)) === 25, 'پیشرفت فاز محصولات (نیمه‌ی اول)');
+test_assert(HMW_Sync::progress_percent(array('status' => 'running', 'phase' => 'variations', 'variation_parent_index' => 60, 'variation_parent_total' => 120)) === 75, 'پیشرفت فاز تنوع‌ها (نیمه‌ی دوم)');
+test_assert(HMW_Sync::progress_percent(array('status' => 'success')) === 100 && HMW_Sync::progress_percent(array('status' => 'idle')) === 0, 'پایان ۱۰۰ و بیکار ۰');
+
+// دکمه‌ی «ادامه بده»
+$w = hmw_h_reset(AD_PRODUCTS);
+HMW_Sync::set_now_for_tests($base);
+HMW_Sync::start_full_sync('manual');
+HMW_Sync::tick_full();
+set_transient('hmw_sync_lock', $base, 90);
+set_transient('hmw_kick_guard', $base, 30);
+HMW_Sync::set_now_for_tests($base + 15 * 60);
+$GLOBALS['__net_error'] = false;
+$p0 = ad_state()['page'];
+HMW_Sync::resume_now();
+test_assert(ad_state()['page'] === $p0 + 1, '«ادامه بده» یک Tick اجرا کرد (قفل مانده هم مانع نشد)');
+test_assert(get_transient('hmw_kick_guard') === false && $GLOBALS['__net_queue'] !== array() && wp_next_scheduled('hmw_full_continue') !== false, 'راه‌اندازهای خودکار دوباره فعال شدند');
+hmw_h_pump();
+test_assert(ad_state()['status'] === 'success', 'بعد از «ادامه بده» بدون صفحه‌ی ادمین تا پایان رفت');
+HMW_Sync::set_now_for_tests(null);
+
+// DISABLE_WP_CRON و نبودنِ کرون دیده‌شده
+$w = hmw_h_reset(300);
+$GLOBALS['__net_error'] = false;
+HMW_Sync::set_now_for_tests($base);
+test_assert(strpos(HMW_Admin::render_full_sync_status(array('status' => 'idle'), 0), 'Cron Job') === false, 'بدون DISABLE_WP_CRON و با Loopback سالم توصیه نیست');
+define('DISABLE_WP_CRON', true);
+test_assert(strpos(HMW_Admin::render_full_sync_status(array('status' => 'idle'), 0), 'Cron Job') !== false, 'DISABLE_WP_CRON و بدون کرون دیده‌شده ⇒ توصیه');
+HMW_Sync::cron_full_continue(); // یعنی یک کرون واقعی ما را اجرا کرده
+test_assert(strpos(HMW_Admin::render_full_sync_status(array('status' => 'idle'), 0), 'Cron Job') === false, 'اگر کرون واقعی دیده شد توصیه برداشته می‌شود');
+HMW_Sync::set_now_for_tests(null);
+
 echo "\n=== جمع‌بندی ===\n";
 echo "PASS: {$GLOBALS['__test_passes']}\n";
 echo "FAIL: {$GLOBALS['__test_failures']}\n";

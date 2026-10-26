@@ -45,7 +45,7 @@ final class HMW_Sync {
         self::$now_override = $ts;
     }
 
-    private static function now(): int {
+    public static function now(): int {
         return self::$now_override ?? time();
     }
 
@@ -169,6 +169,7 @@ final class HMW_Sync {
     }
 
     public static function cron_full(): void {
+        self::mark_cron_seen();
         $state = self::get_state();
 
         if (($state['status'] ?? 'idle') === 'running') {
@@ -195,6 +196,7 @@ final class HMW_Sync {
     }
 
     public static function cron_full_continue(): void {
+        self::mark_cron_seen();
         $state = self::get_state();
         if (($state['status'] ?? 'idle') !== 'running') {
             self::unschedule_full_continue();
@@ -244,6 +246,88 @@ final class HMW_Sync {
             self::continue_chain();
         }
         return array('ran' => $ran, 'state' => $result['state'] ?? self::get_state(), 'source' => $source);
+    }
+
+    private const CRON_SEEN_OPTION = 'hmw_cron_seen_at';
+
+    private static function mark_cron_seen(): void {
+        update_option(self::CRON_SEEN_OPTION, self::now(), false);
+    }
+
+    /** آیا در ۲۶ ساعت گذشته WP-Cron (واقعی یا بازدیدمحور) یکی از رویدادهای ما را اجرا کرده است؟ */
+    public static function cron_seen_recently(): bool {
+        $seen = (int) get_option(self::CRON_SEEN_OPTION, 0);
+        return $seen > 0 && (self::now() - $seen) <= 26 * HOUR_IN_SECONDS;
+    }
+
+    /** پیشرفت تقریبی ۰ تا ۱۰۰: نیمه‌ی اول محصولات، نیمه‌ی دوم تنوع‌ها. */
+    public static function progress_percent(array $state): int {
+        $status = (string) ($state['status'] ?? 'idle');
+        if ($status === 'success') {
+            return 100;
+        }
+        if ($status !== 'running') {
+            return 0;
+        }
+        if (($state['phase'] ?? 'products') === 'variations') {
+            $total = max(1, (int) ($state['variation_parent_total'] ?? 0));
+            $done = min($total, (int) ($state['variation_parent_index'] ?? 0));
+            return (int) min(99, 50 + floor(50 * $done / $total));
+        }
+        $total_pages = (int) ($state['total_pages'] ?? 0);
+        if ($total_pages <= 0) {
+            return 0;
+        }
+        $done_pages = max(0, min($total_pages, (int) ($state['page'] ?? 1) - 1));
+        return (int) min(50, floor(50 * $done_pages / $total_pages));
+    }
+
+    /** «۳ دقیقه پیش» با ارقام فارسی. */
+    public static function relative_fa(int $seconds): string {
+        $seconds = max(0, $seconds);
+        if ($seconds < 60) {
+            return 'چند ثانیه پیش';
+        }
+        if ($seconds < 3600) {
+            $n = (int) floor($seconds / 60);
+            $unit = 'دقیقه';
+        } elseif ($seconds < 86400) {
+            $n = (int) floor($seconds / 3600);
+            $unit = 'ساعت';
+        } else {
+            $n = (int) floor($seconds / 86400);
+            $unit = 'روز';
+        }
+        return HMW_Jalali::digits((string) $n) . ' ' . $unit . ' پیش';
+    }
+
+    public static function status_label(string $status): string {
+        $labels = array(
+            'idle' => 'آماده',
+            'running' => 'در حال اجرا',
+            'success' => 'موفق',
+            'error' => 'ناموفق',
+            'cancelled' => 'لغو شده',
+            'incomplete' => 'ناتمام',
+        );
+        return $labels[$status] ?? 'نامشخص';
+    }
+
+    /**
+     * دکمه‌ی «ادامه بده» در صفحه‌ی ادمین: قفل مانده را آزاد می‌کند، راه‌اندازهای
+     * خودکار را دوباره فعال می‌کند و یک Tick اجرا می‌کند.
+     */
+    public static function resume_now(): array {
+        delete_transient(self::LOCK_TRANSIENT);
+        delete_transient(self::KICK_GUARD_TRANSIENT);
+        delete_option(self::LB_PENDING_OPTION);
+        delete_option(self::LB_ERROR_OPTION);
+        self::$kick_checked = false;
+        $result = self::drive('admin');
+        if (!empty(self::get_state()['status']) && self::get_state()['status'] === 'running') {
+            self::schedule_full_continue();
+        }
+        return $result;
     }
 
     /** زمان آخرین حرکت واقعی (ثانیه‌ی یونیکس)؛ برای State قدیمی بدون این فیلد، زمان شروع. */

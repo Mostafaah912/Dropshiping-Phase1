@@ -11,8 +11,36 @@ final class HMW_Sync {
     private const LEGACY_CRON_HOOK = 'hmw_daily_incremental_sync';
     private const LEGACY_CONTINUE_HOOK = 'hmw_incremental_continue';
     private const PER_PAGE = 100;
-    private const TIME_BUDGET_MS = 18000;
     private const STOP_MARGIN_MS = 2000;
+    private const KICK_ACTION = 'hmw_full_kick';
+    private const TOKEN_TTL = 120;
+    private const LB_PENDING_OPTION = 'hmw_loopback_pending_since';
+    private const LB_OK_OPTION = 'hmw_loopback_ok_at';
+    private const LB_ERROR_OPTION = 'hmw_loopback_error';
+    private const LB_FAIL_AFTER = 90;
+
+    /** فقط برای تست: بودجه‌ی زمانی هر Tick (میلی‌ثانیه). */
+    private static ?int $budget_override_ms = null;
+
+    /** فقط برای تست: زمان فعلی ثابت/دستی. */
+    private static ?int $now_override = null;
+
+    public static function set_time_budget_for_tests(?int $ms): void {
+        self::$budget_override_ms = $ms;
+    }
+
+    public static function set_now_for_tests(?int $ts): void {
+        self::$now_override = $ts;
+    }
+
+    private static function now(): int {
+        return self::$now_override ?? time();
+    }
+
+    public static function init(): void {
+        add_action('wp_ajax_nopriv_' . self::KICK_ACTION, array(__CLASS__, 'ajax_kick'));
+        add_action('wp_ajax_' . self::KICK_ACTION, array(__CLASS__, 'ajax_kick'));
+    }
 
     public static function activate(): void {
         HMW_DB::create_tables();
@@ -66,6 +94,9 @@ final class HMW_Sync {
             $result = self::tick_full();
             if (($result['state']['status'] ?? 'idle') === 'running') {
                 self::schedule_full_continue();
+                if (empty($result['busy'])) {
+                    self::dispatch_loopback();
+                }
             }
             return;
         }
@@ -74,7 +105,7 @@ final class HMW_Sync {
         if (!empty($result['success'])) {
             $tick = self::tick_full();
             if (($tick['state']['status'] ?? 'idle') === 'running') {
-                self::schedule_full_continue();
+                self::continue_chain();
             }
         }
     }
@@ -88,8 +119,127 @@ final class HMW_Sync {
 
         $result = self::tick_full();
         if (($result['state']['status'] ?? 'idle') === 'running') {
+            // پشتیبان WP-Cron همیشه می‌ماند؛ اگر Tick دیگری قفل را دارد (busy) همان
+            // Tick بعد از پایانش خودش ادامه می‌دهد، پس فقط بعد از کار واقعی Loopback می‌زنیم.
             self::schedule_full_continue();
+            if (empty($result['busy'])) {
+                self::dispatch_loopback();
+            }
         }
+    }
+
+    /**
+     * ادامه‌ی Full Sync بدون هیچ بازدیدکننده: هم درخواست Loopback غیرمسدودکننده
+     * به خود سایت (راه اصلی)، هم رویداد WP-Cron (پشتیبان).
+     */
+    public static function continue_chain(): void {
+        self::schedule_full_continue();
+        self::dispatch_loopback();
+    }
+
+    /** یک Tick از هر مسیری که فراخوانی شود (Loopback، درخواست‌ها، دکمه‌ی ادمین). */
+    public static function drive(string $source = 'request'): array {
+        $state = self::get_state();
+        if (($state['status'] ?? 'idle') !== 'running') {
+            return array('ran' => false, 'state' => $state);
+        }
+        $result = self::tick_full();
+        $ran = empty($result['busy']);
+        if ($ran && (($result['state']['status'] ?? 'idle') === 'running')) {
+            self::continue_chain();
+        }
+        return array('ran' => $ran, 'state' => $result['state'] ?? $state, 'source' => $source);
+    }
+
+    public static function make_token(?int $now = null): string {
+        $ts = $now ?? self::now();
+        return $ts . '.' . hash_hmac('sha256', self::KICK_ACTION . '|' . $ts, self::token_key());
+    }
+
+    public static function verify_token(string $token, ?int $now = null): bool {
+        if (!preg_match('/^(\d{9,12})\.([a-f0-9]{64})$/', $token, $m)) {
+            return false;
+        }
+        $now = $now ?? self::now();
+        $ts = (int) $m[1];
+        if ($ts > $now + 30 || ($now - $ts) > self::TOKEN_TTL) {
+            return false;
+        }
+        $expected = hash_hmac('sha256', self::KICK_ACTION . '|' . $ts, self::token_key());
+        return hash_equals($expected, $m[2]);
+    }
+
+    private static function token_key(): string {
+        if (function_exists('wp_salt')) {
+            return (string) wp_salt('auth');
+        }
+        return defined('AUTH_KEY') ? (string) AUTH_KEY : '';
+    }
+
+    /**
+     * درخواست غیرمسدودکننده به خود سایت برای اجرای Tick بعدی. چون جواب را
+     * نمی‌خوانیم، «رسیدن» درخواست را از سمت گیرنده (ajax_kick) ثبت می‌کنیم؛
+     * اگر بیش از LB_FAIL_AFTER ثانیه از اولین درخواست بی‌جواب بگذرد، Loopback
+     * خراب فرض می‌شود و صفحه‌ی ادمین توصیه‌ی Cron Job واقعی را نشان می‌دهد.
+     */
+    public static function dispatch_loopback(): bool {
+        $now = self::now();
+        if ((int) get_option(self::LB_PENDING_OPTION, 0) === 0) {
+            update_option(self::LB_PENDING_OPTION, $now, false);
+        }
+        $response = wp_remote_post(admin_url('admin-ajax.php'), array(
+            'blocking' => false,
+            'timeout' => 0.01,
+            'redirection' => 0,
+            'sslverify' => apply_filters('https_local_ssl_verify', false),
+            'body' => array('action' => self::KICK_ACTION, 'token' => self::make_token($now)),
+        ));
+        if (is_wp_error($response)) {
+            update_option(self::LB_ERROR_OPTION, $now, false);
+            return false;
+        }
+        return true;
+    }
+
+    /** @return array{failed:bool,last_ok_at:int} */
+    public static function loopback_status(?int $now = null): array {
+        $now = $now ?? self::now();
+        $pending = (int) get_option(self::LB_PENDING_OPTION, 0);
+        $error = (int) get_option(self::LB_ERROR_OPTION, 0);
+        $failed = ($pending > 0 && ($now - $pending) > self::LB_FAIL_AFTER) || $error > 0;
+        return array('failed' => $failed, 'last_ok_at' => (int) get_option(self::LB_OK_OPTION, 0));
+    }
+
+    public static function handle_kick_request(string $token): array {
+        if (!self::verify_token($token)) {
+            return array('accepted' => false);
+        }
+        delete_option(self::LB_PENDING_OPTION);
+        delete_option(self::LB_ERROR_OPTION);
+        update_option(self::LB_OK_OPTION, self::now(), false);
+        return array('accepted' => true) + self::drive('loopback');
+    }
+
+    public static function ajax_kick(): void {
+        $token = isset($_POST['token']) ? sanitize_text_field(wp_unslash($_POST['token'])) : '';
+        if (!self::verify_token($token)) {
+            status_header(403);
+            echo 'forbidden';
+            exit;
+        }
+        ignore_user_abort(true);
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(90);
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'ok';
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        } else {
+            @flush();
+        }
+        self::handle_kick_request($token);
+        exit;
     }
 
     public static function start_full_sync(string $trigger = 'manual'): array {
@@ -104,7 +254,7 @@ final class HMW_Sync {
 
         global $wpdb;
         $run_uuid = wp_generate_uuid4();
-        $started_at = current_time('mysql', true);
+        $started_at = gmdate('Y-m-d H:i:s', self::now());
 
         $ok = $wpdb->insert(HMW_DB::sync_logs_table(), array(
             'run_uuid' => $run_uuid,
@@ -142,6 +292,8 @@ final class HMW_Sync {
             'errors' => array(),
             'api_requests' => 0,
             'started_at' => $started_at,
+            'started_ts' => self::now(),
+            'last_tick_at' => self::now(),
         );
         update_option(self::FULL_STATE_OPTION, $state, false);
         return array('success' => true, 'state' => $state);
@@ -167,9 +319,9 @@ final class HMW_Sync {
         if (get_transient(self::LOCK_TRANSIENT)) {
             return array('success' => true, 'state' => $state, 'busy' => true, 'finished' => false);
         }
-        set_transient(self::LOCK_TRANSIENT, 1, 90);
+        set_transient(self::LOCK_TRANSIENT, self::now(), 90);
         try {
-            return self::process_full_tick($state);
+            return self::process_full_tick($state) + array('processed' => true);
         } finally {
             delete_transient(self::LOCK_TRANSIENT);
         }
@@ -177,6 +329,7 @@ final class HMW_Sync {
 
     private static function process_full_tick(array $state): array {
         $runtime = microtime(true);
+        $units = 0; // هر Tick دست‌کم یک واحد کار انجام می‌دهد (حتی با بودجه‌ی زمانی خیلی کم).
         $categories = self::get_category_map();
         if (!$categories['success']) {
             return self::fail_full($state, $categories['message']);
@@ -190,7 +343,7 @@ final class HMW_Sync {
         // پردازش واقعی — bottleneck اصلی Full Sync، به‌خصوص فاز Variations.
         if (($state['phase'] ?? '') === 'products') {
             while (true) {
-                if (self::should_checkpoint($runtime)) {
+                if ($units > 0 && self::should_checkpoint($runtime)) {
                     self::save_full($state);
                     return array('success' => true, 'state' => $state, 'finished' => false);
                 }
@@ -240,6 +393,7 @@ final class HMW_Sync {
                     return array('success' => true, 'state' => $state, 'finished' => false);
                 }
                 $state['page']++;
+                $units++;
             }
         }
 
@@ -254,12 +408,13 @@ final class HMW_Sync {
                     $state['products_deactivated'] += HMW_DB::finalize_full_sync($state['run_uuid']);
                     self::finish_log($state, 'success');
                     $state['status'] = 'success';
+                    $state['last_tick_at'] = self::now();
                     self::unschedule_full_continue();
                     update_option(self::FULL_STATE_OPTION, $state, false);
                     return array('success' => true, 'state' => $state, 'finished' => true);
                 }
 
-                if (self::should_checkpoint($runtime)) {
+                if ($units > 0 && self::should_checkpoint($runtime)) {
                     self::save_full($state);
                     return array('success' => true, 'state' => $state, 'finished' => false);
                 }
@@ -318,6 +473,7 @@ final class HMW_Sync {
                     $state['variation_page']++;
                     $state['variation_index'] = 0;
                 }
+                $units++;
             }
         }
 
@@ -495,7 +651,22 @@ final class HMW_Sync {
     }
 
     private static function should_checkpoint(float $runtime_start): bool {
-        return ((microtime(true) - $runtime_start) * 1000) >= (self::TIME_BUDGET_MS - self::STOP_MARGIN_MS);
+        return ((microtime(true) - $runtime_start) * 1000) >= (self::time_budget_ms() - self::STOP_MARGIN_MS);
+    }
+
+    /**
+     * بودجه‌ی زمانیِ هر Tick بر اساس max_execution_time میزبان (حداکثر ۲۵ ثانیه).
+     * برای ۳۰ ثانیه همان ۱۸ ثانیه‌ی قبلی می‌شود.
+     */
+    public static function time_budget_ms(): int {
+        if (self::$budget_override_ms !== null) {
+            return self::$budget_override_ms;
+        }
+        $max = (int) ini_get('max_execution_time');
+        if ($max <= 0) {
+            return 20000;
+        }
+        return (int) min(25000, max(8000, $max * 1000 - 12000));
     }
 
     private static function is_any_sync_running(): bool {
@@ -512,7 +683,8 @@ final class HMW_Sync {
         }
     }
 
-    private static function save_full(array $state): void {
+    private static function save_full(array &$state): void {
+        $state['last_tick_at'] = self::now();
         self::update_log_progress($state);
         update_option(self::FULL_STATE_OPTION, $state, false);
     }
@@ -545,8 +717,8 @@ final class HMW_Sync {
         if (!$log_id) {
             return;
         }
-        $finished_at = current_time('mysql', true);
-        $started_ts = !empty($state['started_at']) ? strtotime((string) $state['started_at'] . ' UTC') : time();
+        $finished_at = gmdate('Y-m-d H:i:s', self::now());
+        $started_ts = !empty($state['started_at']) ? strtotime((string) $state['started_at'] . ' UTC') : self::now();
         $duration = max(0, (int) round((microtime(true) - (float) ($state['_runtime_started'] ?? microtime(true))) * 1000));
         if ($started_ts) {
             $duration = max(0, ((int) $finished_at === 0 ? 0 : (strtotime($finished_at . ' UTC') - $started_ts) * 1000));
@@ -582,7 +754,7 @@ final class HMW_Sync {
     }
     private static function schedule_full_continue(): void {
         if (!wp_next_scheduled(self::CONTINUE_HOOK)) {
-            wp_schedule_single_event(time() + 5, self::CONTINUE_HOOK);
+            wp_schedule_single_event(self::now() + 5, self::CONTINUE_HOOK);
         }
     }
 

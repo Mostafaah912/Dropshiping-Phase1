@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HeyMode Wholesale
  * Description: Snapshot محصولات و Variationهای هی‌مد با Full Sync و Cron روزانه ساعت ۴.
- * Version: 1.12.0
+ * Version: 1.13.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Author: HeyMode
@@ -11,7 +11,7 @@
 
 defined('ABSPATH') || exit;
 
-if (!defined('HMW_VERSION')) define('HMW_VERSION', '1.12.0');
+if (!defined('HMW_VERSION')) define('HMW_VERSION', '1.13.0');
 if (!defined('HMW_FILE')) define('HMW_FILE', __FILE__);
 if (!defined('HMW_DIR')) define('HMW_DIR', plugin_dir_path(__FILE__));
 if (!defined('HMW_URL')) define('HMW_URL', plugin_dir_url(__FILE__));
@@ -35,6 +35,7 @@ add_action('plugins_loaded', static function (): void {
     HMW_DB::ensure_schema();
     HMW_Sync::ensure_options();
     HMW_Sync::ensure_cron_schedule();
+    HMW_Sync::init();
     HMW_Admin::init();
     HMW_REST_API::init();
 });

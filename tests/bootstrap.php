@@ -307,6 +307,10 @@ function is_wp_error($thing): bool {
 
 function wp_remote_get(string $url, array $args = array()) {
     $GLOBALS['__test_last_requested_urls'][] = $url;
+    // مبدا شبیه‌سازی‌شده‌ی WooCommerce برای تست Full Sync (callable(url, args) → پاسخ).
+    if (!empty($GLOBALS['__stub_get_responder']) && is_callable($GLOBALS['__stub_get_responder'])) {
+        return ($GLOBALS['__stub_get_responder'])($url, $args);
+    }
     // سوییت‌های سینک: درخواست /health (بررسی قبل از سینک) صف پاسخ‌های اصلی را
     // مصرف نمی‌کند؛ پیش‌فرض «مبدا آزاد است» و با __stub_health_response قابل تغییر.
     if (!empty($GLOBALS['__stub_auto_health']) && strpos($url, '/health') !== false) {
@@ -532,6 +536,11 @@ final class Fake_WPDB {
     }
 
     public function query(string $query) {
+        // MySQL «ON DUPLICATE KEY UPDATE col=VALUES(col)» ⇒ معادل SQLite (برای HMW_DB::bulk_upsert_products).
+        if (strpos($query, ' ON DUPLICATE KEY UPDATE ') !== false) {
+            $query = str_replace(' ON DUPLICATE KEY UPDATE ', ' ON CONFLICT(source_product_id) DO UPDATE SET ', $query);
+            $query = preg_replace('/VALUES\((\w+)\)(?=\s*(,|$))/', 'excluded.$1', $query) ?? $query;
+        }
         try {
             $result = $this->pdo->exec($query);
         } catch (PDOException $e) {

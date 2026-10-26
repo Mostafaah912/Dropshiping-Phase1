@@ -617,6 +617,9 @@ final class HMW_Admin {
     public static function handle_start_full_sync(): void {
         self::guard('hmw_start_full_sync');
         $result = HMW_Sync::start_full_sync('manual');
+        if (!empty($result['success'])) {
+            HMW_Sync::continue_chain(); // ادامه بدون نیاز به باز ماندن این صفحه
+        }
         $url = add_query_arg(array('page' => 'heymode-wholesale', 'hmw_notice' => $result['success'] ? 'full_started' : 'error'), admin_url('admin.php'));
         wp_safe_redirect($url);
         exit;

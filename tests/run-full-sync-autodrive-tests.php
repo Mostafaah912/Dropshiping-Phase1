@@ -381,6 +381,46 @@ HMW_Sync::cron_full_continue(); // یعنی یک کرون واقعی ما را �
 test_assert(strpos(HMW_Admin::render_full_sync_status(array('status' => 'idle'), 0), 'Cron Job') === false, 'اگر کرون واقعی دیده شد توصیه برداشته می‌شود');
 HMW_Sync::set_now_for_tests(null);
 
+// ---------------------------------------------------------------------------
+test_section('۸ و ۵) health مقدار stale و پیشرفت را درست می‌دهد؛ Delta وسط Full Sync سازگار است');
+function ad_health(): array {
+    return HMW_REST_API::health(new WP_REST_Request())->get_data()['data'];
+}
+$w = hmw_h_reset(AD_PRODUCTS);
+$base = 1_800_000_000;
+HMW_Sync::set_now_for_tests($base);
+$h = ad_health();
+test_assert($h['full_sync_status'] === 'idle' && $h['stale'] === false && $h['progress_percent'] === 0 && $h['last_tick_at'] === null, 'بیکار: stale=false، پیشرفت ۰، بدون last_tick_at');
+HMW_Sync::start_full_sync('manual');
+for ($i = 0; $i < 10; $i++) { HMW_Sync::tick_full(); }
+$h = ad_health();
+test_assert($h['full_sync_status'] === 'running' && $h['stale'] === false, 'در حال حرکت: running و stale=false');
+test_assert($h['progress_percent'] === 16 && $h['last_tick_at'] === gmdate('c', $base), 'پیشرفت تقریبی (۱۰ از ۳۰ صفحه ⇒ ۱۶٪) و last_tick_at');
+
+// وسط اجرا: Delta رکوردها را کامل و سازگار می‌دهد (هر صفحه یک Upsert کامل)
+$w->insert('wp_hmw_products', array('source_product_id' => 99999, 'name' => 'حذف‌شده در مبدا', 'sku' => 'hmp-gone', 'price' => '500', 'stock_quantity' => '2', 'stock_status' => 'instock', 'is_active' => 1, 'last_sync_run_uuid' => 'old-run', 'updated_at' => '2026-01-01 00:00:00'));
+$req = new WP_REST_Request(array('updated_after' => '2026-06-01 00:00:00', 'page' => 1, 'per_page' => 200));
+$delta = HMW_REST_API::products_delta($req)->get_data();
+$items = $delta['data'];
+$incomplete = array_filter($items, static fn (array $it): bool => $it['sku'] === null || $it['price'] === null || $it['stock_quantity'] === null || !isset($it['is_active']));
+test_assert(count($items) > 0 && $incomplete === array(), 'وسط Full Sync هر رکورد Delta کامل است (نیمه‌کاره دیده نمی‌شود): ' . count($items) . ' رکورد');
+$ids = array_column($items, 'source_product_id');
+test_assert(!in_array(99999, $ids, true), 'محصولی که هنوز بررسی نهایی نشده بدون تغییر می‌ماند (حذف فقط در پایان اجرا اعمال می‌شود)');
+test_assert(!array_filter($items, static fn (array $it): bool => isset($it['variations']) && $it['variations'] === array()), 'هیچ والد بدون تنوع و نیمه‌کاره‌ای وجود ندارد');
+
+HMW_Sync::set_now_for_tests($base + 11 * 60);
+$h = ad_health();
+test_assert($h['stale'] === true && $h['full_sync_status'] === 'stalled', 'بیش از ۱۰ دقیقه بی‌حرکت: stale=true و دیگر «running» گفته نمی‌شود');
+test_assert($h['progress_percent'] === 16, 'پیشرفت حتی در حالت stale درست گزارش می‌شود');
+hmw_h_pump();                      // هیچ Loopbackی در راه نیست (صف خالی)
+HMW_Sync::drive('request');        // اولین راه‌انداز بعدی: ادامه از Checkpoint
+hmw_h_pump();
+test_assert(ad_state()['status'] === 'success' && ad_health()['stale'] === false && ad_health()['progress_percent'] === 100 && ad_health()['full_sync_status'] === 'success', 'بعد از ادامه، اجرا کامل شد؛ health: success و ۱۰۰٪');
+$after = HMW_REST_API::products_delta(new WP_REST_Request(array('updated_after' => '2000-01-01 00:00:00', 'page' => 1, 'per_page' => 200)))->get_data();
+$gone = $w->get_row('SELECT is_active FROM wp_hmw_products WHERE source_product_id = 99999');
+test_assert((int) $gone['is_active'] === 0, 'محصول حذف‌شده در مبدا در پایان اجرا غیرفعال شد (و به‌روزرسانی بعدیِ مشتری آن را می‌بیند)');
+HMW_Sync::set_now_for_tests(null);
+
 echo "\n=== جمع‌بندی ===\n";
 echo "PASS: {$GLOBALS['__test_passes']}\n";
 echo "FAIL: {$GLOBALS['__test_failures']}\n";

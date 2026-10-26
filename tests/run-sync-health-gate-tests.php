@@ -36,7 +36,7 @@ function hg_ok(): array {
     return array('response' => array('code' => 200, 'message' => 'OK'), 'body' => json_encode(array('success' => true, 'data' => array(), 'pagination' => array('total_pages' => 1, 'total' => 0))));
 }
 
-test_section('S1-11 — اگر Full Sync مبدا در حال اجراست، سینک صبر می‌کند و با Backoff دوباره تلاش می‌کند');
+test_section('S1-11 — اگر Full Sync مبدا در حال حرکت است، سینک یک بار صبر می‌کند؛ اگر گیرکرده است صبر نمی‌کند');
 
 hg_reset();
 $GLOBALS['__stub_health_response_override'] = hg_health('running');
@@ -50,16 +50,37 @@ test_assert(count($retries) === 1 && $retries[0]['timestamp'] >= $before + 295 &
 test_assert(!empty($s['deferred']) && strpos((string) $s['message'], 'هی‌مد') !== false, 'خلاصه، انتظار را با پیام فارسی ساده ثبت می‌کند');
 test_assert(HCI_Sync::get_history()[0]['deferred'] === true, 'در تاریخچه هم «به تعویق افتاد» ثبت شد');
 
-// Backoff: دومین انتظار ۱۰ دقیقه
-$before2 = time();
-HCI_Sync::run_daily_sync(false);
-$retries = array_values(array_filter($GLOBALS['__fake_as_single_actions'], static fn (array $a): bool => $a['hook'] === HCI_Sync::DAILY_HOOK));
-test_assert(hg_delta_calls() === 0 && count($retries) === 2 && $retries[1]['timestamp'] >= $before2 + 595 && $retries[1]['timestamp'] <= $before2 + 620, 'تلاش دوم هم منتظر ماند و این بار ≈ ۱۰ دقیقه بعد زمان‌بندی شد');
-
-// سهمیه Backoff تمام شد ⇒ سینک بی‌خیال انتظار می‌شود (نه بی‌نهایت منتظر)
+// مرحله ۱۰: فقط «یک بار» صبر می‌کند؛ دومین اجرا حتی با Full Sync در حال حرکت انجام می‌شود (Cursor امن است)
 $GLOBALS['__stub_http_response_queue'] = array(hg_ok());
-$s3 = HCI_Sync::run_daily_sync(false);
-test_assert(hg_delta_calls() === 1 && $s3['success'] === true, 'بعد از دو انتظار، سینک حتی با Full Sync در حال اجرا انجام می‌شود (Cursor امن است)');
+$s2 = HCI_Sync::run_daily_sync(false);
+test_assert(hg_delta_calls() === 1 && $s2['success'] === true && empty($s2['deferred']), 'بار دوم دیگر صبر نمی‌کند و سینک انجام می‌شود (فقط یک بار انتظار)');
+$retries = array_values(array_filter($GLOBALS['__fake_as_single_actions'], static fn (array $a): bool => $a['hook'] === HCI_Sync::DAILY_HOOK));
+test_assert(count($retries) === 1, 'تلاش مجدد دومی زمان‌بندی نشد');
+test_assert(strpos((string) HCI_Sync::FAILURE_TEXT['deferred'], 'هی‌مد در حال بروزرسانی اطلاعات خودش است؛ چند دقیقه بعد خودکار دوباره امتحان می‌شود.') !== false, 'پیام ردیف لاگ نرم‌تر شد');
+
+// مرحله ۱۰: مبدا گیرکرده (stale) ⇒ اصلاً صبر نمی‌کند
+hg_reset();
+$GLOBALS['__stub_health_response_override'] = array('response' => array('code' => 200, 'message' => 'OK'), 'body' => json_encode(array('success' => true, 'data' => array('api' => 'ok', 'full_sync_status' => 'stalled', 'stale' => true, 'last_tick_at' => '2026-10-01T00:00:00+00:00', 'progress_percent' => 40))));
+$GLOBALS['__stub_http_response_queue'] = array(hg_ok());
+$st = HCI_Sync::run_scheduled_slot();
+test_assert(hg_delta_calls() === 1 && $st['success'] === true && empty($st['deferred']), 'مبدا گیرکرده (stale) ⇒ صبر نمی‌کند و بروزرسانی انجام می‌شود');
+test_assert(count(array_filter($GLOBALS['__fake_as_single_actions'], static fn (array $x): bool => $x['hook'] === HCI_Sync::DAILY_HOOK)) === 0, 'تلاش مجدد زمان‌بندی نشد');
+
+// حتی اگر مبدای جدید هنوز «running» بگوید ولی stale=true بدهد (احتیاط)
+hg_reset();
+$GLOBALS['__stub_health_response_override'] = array('response' => array('code' => 200, 'message' => 'OK'), 'body' => json_encode(array('success' => true, 'data' => array('api' => 'ok', 'full_sync_status' => 'running', 'stale' => true))));
+$GLOBALS['__stub_http_response_queue'] = array(hg_ok());
+$st2 = HCI_Sync::run_scheduled_slot();
+test_assert(hg_delta_calls() === 1 && empty($st2['deferred']), 'stale=true به‌تنهایی کافی است که صبر نکند');
+
+// مبدا واقعاً در حال حرکت (فیلدهای تازه با stale=false): یک بار صبر
+hg_reset();
+$GLOBALS['__stub_health_response_override'] = array('response' => array('code' => 200, 'message' => 'OK'), 'body' => json_encode(array('success' => true, 'data' => array('api' => 'ok', 'full_sync_status' => 'running', 'stale' => false, 'last_tick_at' => gmdate('c'), 'progress_percent' => 55))));
+$GLOBALS['__stub_http_response_queue'] = array(hg_ok());
+$mv = HCI_Sync::run_scheduled_slot();
+test_assert(hg_delta_calls() === 0 && !empty($mv['deferred']), 'مبدا در حال حرکت ⇒ یک بار صبر');
+$h = HCI_Source_Client::get_source_health();
+test_assert($h['success'] === true && $h['stale'] === false && $h['progress_percent'] === 55 && $h['full_sync_status'] === 'running', 'فیلدهای تازه‌ی سلامت خوانده می‌شود');
 
 // Sync Now دستی منتظر نمی‌ماند
 hg_reset();

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HeyMode Client Importer
  * Description: محصولات عمده‌ی هی‌مد را به فروشگاه شما می‌آورد و قیمت و موجودی‌شان را هر روز به‌روز نگه می‌دارد.
- * Version: 0.13.0
+ * Version: 0.14.0
  * Requires at least: 6.5
  * Requires PHP: 8.1
  * Requires Plugins: woocommerce
@@ -15,7 +15,7 @@
 
 defined('ABSPATH') || exit;
 
-if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.13.0');
+if (!defined('HCI_VERSION')) define('HCI_VERSION', '0.14.0');
 if (!defined('HCI_FILE')) define('HCI_FILE', __FILE__);
 // آدرس پایه‌ی هی‌مد. شکل ?rest_route= عمداً انتخاب شده چون مسیر /wp-json/ روی
 // سرور هی‌مد در سطح وب‌سرور 404 می‌دهد (توضیح در README). ثابت HCI_SOURCE_URL در

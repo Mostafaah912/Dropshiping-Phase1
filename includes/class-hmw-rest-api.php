@@ -505,6 +505,10 @@ final class HMW_REST_API {
         global $wpdb;
         $table = HMW_DB::products_table();
         $full_state = HMW_Sync::get_state();
+        // «در حال اجرا» ولی بیش از ۱۰ دقیقه بی‌حرکت ⇒ برای مشتری «running» گفته نمی‌شود تا منتظر نماند.
+        $full_stale = HMW_Sync::is_stale($full_state);
+        $full_status = (string) ($full_state['status'] ?? 'idle');
+        $last_tick = HMW_Sync::last_tick_at($full_state);
         $last_log = $wpdb->get_row(
             'SELECT status, started_at, finished_at, products_fetched, products_updated, products_deactivated, errors_count FROM ' . HMW_DB::sync_logs_table() . " WHERE sync_type = 'full' ORDER BY id DESC LIMIT 1",
             ARRAY_A
@@ -520,7 +524,10 @@ final class HMW_REST_API {
             'data' => array(
                 'api' => 'ok',
                 'database' => $table_exists ? 'ok' : 'missing',
-                'full_sync_status' => (string) ($full_state['status'] ?? 'idle'),
+                'full_sync_status' => $full_stale ? 'stalled' : $full_status,
+                'last_tick_at' => $last_tick > 0 ? gmdate('c', $last_tick) : null,
+                'progress_percent' => HMW_Sync::progress_percent($full_state),
+                'stale' => $full_stale,
                 'total_records' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table}"),
                 'active_records' => (int) $wpdb->get_var("SELECT COUNT(*) FROM {$table} WHERE is_active = 1"),
                 'last_full_sync' => $last_log ? array(

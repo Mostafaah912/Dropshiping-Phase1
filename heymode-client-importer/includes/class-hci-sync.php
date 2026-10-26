@@ -280,7 +280,7 @@ final class HCI_Sync {
      */
     public const FAILURE_TEXT = array(
         'blocked' => 'اتصال شما توسط هی‌مد قطع شده است و تا فعال شدن دوباره چیزی در فروشگاه شما تغییر نمی‌کند. با پشتیبانی هی‌مد تماس بگیرید.',
-        'deferred' => 'هی‌مد در حال آماده‌سازی اطلاعات خودش بود. چند دقیقه بعد خودکار دوباره امتحان می‌شود.',
+        'deferred' => 'هی‌مد در حال بروزرسانی اطلاعات خودش است؛ چند دقیقه بعد خودکار دوباره امتحان می‌شود.',
         'rate_limited' => 'هی‌مد موقتاً تعداد درخواست‌ها را محدود کرده است. چند دقیقه بعد دوباره امتحان کنید.',
         'fetch_failed' => 'ارتباط با هی‌مد برقرار نشد. چند دقیقه بعد دوباره امتحان کنید؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.',
         'reconcile_unsupported' => 'بخش بررسی کامل در هی‌مد هنوز آماده نیست. با پشتیبانی هی‌مد تماس بگیرید.',
@@ -704,12 +704,13 @@ final class HCI_Sync {
             ), false);
         }
 
-        // Full Sync ساعت ۰۴:۰۰ مبدا ممکن است تا ۰۶:۰۰ طول بکشد؛ اگر هنوز در حال
-        // اجراست کمی صبر می‌کنیم (Backoff همان Retry: ۵ و بعد ۱۰ دقیقه). بعد از
-        // دو بار انتظار بی‌خیال می‌شویم چون Cursor امن است. دستی هیچ‌وقت منتظر نمی‌ماند.
-        if (!$manual && (int) get_option(self::RETRY_COUNT_OPTION, 0) < 2) {
+        // Full Sync ساعت ۰۴:۰۰ مبدا ممکن است طول بکشد؛ اگر مبدا واقعاً در حال حرکت
+        // است فقط «یک بار» (۵ دقیقه) صبر می‌کنیم و بعد بی‌خیال می‌شویم چون Cursor امن
+        // است. اگر مبدا گیرکرده باشد (بیش از ۱۰ دقیقه بدون حرکت) اصلاً صبر نمی‌کنیم.
+        // دستی هیچ‌وقت منتظر نمی‌ماند.
+        if (!$manual && (int) get_option(self::RETRY_COUNT_OPTION, 0) < 1) {
             $health = HCI_Source_Client::get_source_health();
-            if (!empty($health['success']) && $health['full_sync_status'] === 'running') {
+            if (!empty($health['success']) && $health['full_sync_status'] === 'running' && empty($health['stale'])) {
                 self::schedule_retry();
                 return self::finish(array(
                     'started_at' => $request_started_at,
@@ -721,7 +722,7 @@ final class HCI_Sync {
                     'stock_updated' => 0,
                     'deactivated' => 0,
                     'errors' => 0,
-                    'message' => 'هی‌مد همین الان در حال هماهنگی داده‌هاست؛ چند دقیقه بعد دوباره امتحان می‌شود.',
+                    'message' => 'هی‌مد در حال بروزرسانی اطلاعات خودش است؛ چند دقیقه بعد خودکار دوباره امتحان می‌شود.',
                     'code' => 'deferred',
                     'kind' => $kind,
                     'cursor_before' => $cursor,

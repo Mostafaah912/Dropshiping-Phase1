@@ -67,7 +67,15 @@
 
 ## 3) GET /health
 
-بدون تغییر. نمونه پاسخ:
+از مرحله ۱۰ سه فیلد به `data` اضافه شده است (فیلدهای قبلی بدون تغییرند):
+
+| فیلد | توضیح |
+|---|---|
+| `last_tick_at` | زمان آخرین حرکت واقعی Full Sync (ISO 8601 به وقت UTC) یا `null` |
+| `progress_percent` | پیشرفت تقریبی ۰ تا ۱۰۰ |
+| `stale` | `true` اگر Full Sync در حال اجراست ولی بیش از ۱۰ دقیقه حرکتی نبوده |
+
+وقتی `stale` برابر `true` است، `full_sync_status` دیگر `running` نیست و مقدار `stalled` می‌گیرد؛ مشتری نباید منتظر چنین اجرایی بماند. نمونه پاسخ:
 
 ```json
 {
@@ -76,6 +84,9 @@
     "api": "ok",
     "database": "ok",
     "full_sync_status": "idle",
+    "last_tick_at": "2026-09-26T00:12:31+00:00",
+    "progress_percent": 100,
+    "stale": false,
     "total_records": 4210,
     "active_records": 4180,
     "last_full_sync": {

@@ -7,7 +7,7 @@ Requires PHP: 8.1
 Requires Plugins: woocommerce
 WC requires at least: 9.0
 WC tested up to: 11.2
-Stable tag: 0.13.0
+Stable tag: 0.14.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,6 +33,9 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 با حذف افزونه، تنظیمات افزونه پاک می‌شود اما محصولات واردشده در فروشگاه می‌مانند. اگر آن‌ها را هم نمی‌خواهید، پیش از حذف افزونه از تب «پاک‌سازی» گزینه‌ی «حذف برای همیشه» را بزنید.
 
 == تغییرات ==
+
+= 0.14.0 =
+* انتظار کمتر برای بروزرسانی هی‌مد: فقط یک بار و فقط وقتی هی‌مد واقعاً در حال کار است.
 
 = 0.13.0 =
 * گزارش فروش تجمیعی برای هی‌مد (بدون اطلاعات خریدار).

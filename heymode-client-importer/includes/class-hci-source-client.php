@@ -232,17 +232,26 @@ final class HCI_Source_Client {
 
     /**
      * وضعیت Full Sync مبدا از /health — فقط برای تصمیم «الان سینک کنم یا کمی صبر کنم».
-     * @return array{success:bool,full_sync_status:string}
+     * @return array{success:bool,full_sync_status:string,stale:bool,last_tick_at:string,progress_percent:int}
      */
     public static function get_source_health(): array {
         if (self::unavailable() !== null) {
-            return array('success' => false, 'full_sync_status' => '');
+            return array('success' => false, 'full_sync_status' => '', 'stale' => false, 'last_tick_at' => '', 'progress_percent' => 0);
         }
         $result = self::request_json(self::endpoint('/health'), HCI_Connection::key(), 10);
         if (!$result['success'] || !is_array($result['data'])) {
-            return array('success' => false, 'full_sync_status' => '');
+            return array('success' => false, 'full_sync_status' => '', 'stale' => false, 'last_tick_at' => '', 'progress_percent' => 0);
         }
-        return array('success' => true, 'full_sync_status' => (string) ($result['data']['full_sync_status'] ?? ''));
+        $data = $result['data'];
+        $status = (string) ($data['full_sync_status'] ?? '');
+        return array(
+            'success' => true,
+            'full_sync_status' => $status,
+            // مبدا قدیمی این فیلدها را ندارد؛ آنجا همان «running» عادی حساب می‌شود.
+            'stale' => !empty($data['stale']) || $status === 'stalled',
+            'last_tick_at' => (string) ($data['last_tick_at'] ?? ''),
+            'progress_percent' => (int) ($data['progress_percent'] ?? 0),
+        );
     }
 
     /**

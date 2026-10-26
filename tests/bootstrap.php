@@ -498,6 +498,9 @@ final class Fake_WPDB {
     }
 
     public function get_var(string $query) {
+        if (strpos($query, 'information_schema.tables') !== false) {
+            return 1; // SQLite ندارد؛ جدول‌های تست همیشه وجود دارند (فقط برای /health)
+        }
         $stmt = $this->pdo->query($query);
         if ($stmt === false) {
             $this->last_error = implode(' ', $this->pdo->errorInfo());

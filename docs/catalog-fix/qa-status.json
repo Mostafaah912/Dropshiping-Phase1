@@ -1,0 +1,78 @@
+[
+  {
+    "test": "WordPress base login",
+    "status": "PASS"
+  },
+  {
+    "test": "WooCommerce-only base login",
+    "status": "PASS"
+  },
+  {
+    "test": "Previous 0.15.0 grid and burgundy comparison",
+    "status": "PASS",
+    "note": "reproduces 3000-parent truncation and search IDs 101,104"
+  },
+  {
+    "test": "Fixed UI refresh completion",
+    "status": "PASS",
+    "raw_rows": 3856,
+    "unique_parents": 3100
+  },
+  {
+    "test": "Fixed UI burgundy and mascara burgundy search",
+    "status": "PASS"
+  },
+  {
+    "test": "Fixed UI parent/variation SKU and exact rank",
+    "status": "PASS"
+  },
+  {
+    "test": "Fixed UI unfiltered/stock counts",
+    "status": "PASS",
+    "unfiltered": 3100,
+    "filtered": 1550
+  },
+  {
+    "test": "Failed refresh preserves previous count/cards with no success",
+    "status": "PASS"
+  },
+  {
+    "test": "Synthetic 3000 raw / 2244 unique regression",
+    "status": "PASS"
+  },
+  {
+    "test": "All automated suites",
+    "status": "PASS",
+    "files": 48
+  },
+  {
+    "test": "Initial pre-fix regression",
+    "status": "FAIL",
+    "note": "expected baseline: 8 FAIL, 1 PASS; subsequently fixed"
+  },
+  {
+    "test": "Initial browser parent SKU exclusivity assertion",
+    "status": "FAIL",
+    "note": "QA assertion corrected to require exact match ranked first, allowing valid prefix matches"
+  },
+  {
+    "test": "Earlier WASM Playground navigation attempts",
+    "status": "FAIL",
+    "note": "environment/navigation timeout; superseded by native controlled comparison"
+  },
+  {
+    "test": "Real HeyMode products acceptance",
+    "status": "NOT RUN",
+    "reason": "no authorized live access or real product IDs/payload supplied"
+  },
+  {
+    "test": "MySQL integration and real Action Scheduler store",
+    "status": "NOT RUN",
+    "reason": "local UI environment uses SQLite; out of catalog UI scope"
+  },
+  {
+    "test": "Production/staging install, push, merge and deploy",
+    "status": "NOT RUN",
+    "reason": "not authorized"
+  }
+]

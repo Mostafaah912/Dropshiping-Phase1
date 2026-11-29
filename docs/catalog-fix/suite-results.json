@@ -1,0 +1,242 @@
+[
+  {
+    "file": "tests/run-brand-filter-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-catalog-completeness-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-category-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-client-connection-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-editor-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-full-reconcile-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-full-sync-autodrive-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-guide-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-import-guards-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-import-integrity-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-import-reliability-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-import-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-import-worker-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-manual-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-mobile-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-notices-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-origin-activation-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-origin-sites-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-phase2-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-plain-language-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-price-normalize-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-product-map-unique-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-rate-limit-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-report-client-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-report-origin-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-report-page-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-reset-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-route-contract-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-security-audit-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-selection-lifecycle-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-sku-prefix-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-source-url-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-stage6-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-stock-rule-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-sync-diagnostics-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-sync-health-gate-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-sync-schedule-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-sync-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-sync-variable-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-toolbar-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-ui-redesign-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-variable-atomic-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-variable-fix-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/run-variable-product-tests.php",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/js/run-editor-tests.js",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/js/run-grid-modal-tests.js",
+    "status": "PASS",
+    "exit_code": 0
+  },
+  {
+    "file": "tests/js/run-guide-tests.js",
+    "status": "PASS",
+    "exit_code": 0
+  }
+]

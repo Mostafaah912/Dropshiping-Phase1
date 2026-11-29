@@ -156,7 +156,7 @@ test_assert($row['import_status'] === 'error' && strpos((string) $row['error_mes
 test_assert(count($GLOBALS['__fake_wc_products']) === 1, 'هیچ محصول تازه‌ای ساخته نشد (فقط محصول قبلی هست)');
 
 // فعال شدن دوباره: بررسی روزانه کافی است
-$GLOBALS['__stub_http_response_queue'] = array(ct_health_ok(), ct_health_ok(), ct_json(200, array('success' => true, 'data' => array(), 'pagination' => array('total_pages' => 1, 'total' => 0))));
+$GLOBALS['__stub_http_response_queue'] = array(ct_health_ok(), ct_json(200, array('success' => true, 'data' => array(), 'pagination' => array('total_pages' => 0, 'total' => 0))));
 $re = HCI_Sync::run_scheduled_slot();
 test_assert(HCI_Connection::status() === 'connected' && $re['success'] === true, 'وقتی هی‌مد دوباره فعال کند، بررسی روزانه اتصال را برمی‌گرداند و سینک ادامه می‌یابد');
 

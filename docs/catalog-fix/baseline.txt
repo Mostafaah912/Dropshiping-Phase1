@@ -1,0 +1,11 @@
+  [FAIL] 31 pages: complete catalog contains 3100 rows
+  [FAIL] eligible page-31 product survives fetch
+  [FAIL] burgundy finds all four parents including variation-only and Arabic forms
+  [FAIL] all words match related title/variation data
+  [FAIL] variation SKU finds parent once
+  [FAIL] parent SKU searchable
+  [FAIL] diacritics, whitespace, ZWNJ and Arabic letters normalize
+  [FAIL] 3000 raw rows: success notice counts 2244 unique parents
+  [PASS] unfiltered grid counts the same 2244 parents
+PASS: 1
+FAIL: 8

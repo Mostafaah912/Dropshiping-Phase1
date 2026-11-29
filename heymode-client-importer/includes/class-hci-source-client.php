@@ -5,7 +5,7 @@ defined('ABSPATH') || exit;
 final class HCI_Source_Client {
     private const PRODUCTS_CACHE_TRANSIENT = 'hci_products_cache';
     public const PRODUCTS_CACHE_TTL = 10 * MINUTE_IN_SECONDS;
-    private const MAX_PAGES = 30; // سقف ایمنی (≈۳۰۰۰ محصول) برای جلوگیری از حلقه بی‌پایان روی یک منبع خراب
+    private const MAX_PAGES = 30; // Delta only: exceeding this bound fails closed; catalog resumes in batches.
     private const PARTIAL_STATE_TRANSIENT = 'hci_products_partial_state';
     private const PARTIAL_STATE_TTL = 30 * MINUTE_IN_SECONDS;
 
@@ -28,104 +28,157 @@ final class HCI_Source_Client {
         self::$rate_limit_retry_delay_s = $rate_limit_retry_delay_s;
     }
 
-    /**
-     * کل محصولات فعال منبع را برمی‌گرداند. برخلاف /products که فیلتر/مرتب‌سازی
-     * سمت سرور کافی برایGrid فاز ۲ ندارد، اینجا یک‌بار همه صفحات را می‌گیریم و
-     * در یک Transient کش می‌کنیم تا تغییر فیلتر/صفحه در UI ادمین دوباره به
-     * منبع درخواست نزند؛ فقط با $force_refresh یا انقضای کش دوباره Fetch می‌شود.
-     */
+    /** Invalidate caches produced by the old, silently truncated 30-page reader. */
+    public static function migrate_catalog_cache(): void {
+        if (get_option('hci_catalog_format', '') !== '1') {
+            self::clear_all_cache();
+            update_option('hci_catalog_format', '1', false);
+        }
+    }
+
+    /** One card per active simple/variable parent; standalone variations enrich parents. */
+    public static function catalog_items(array $rows): array {
+        $parents = array();
+        $children = array();
+        foreach ($rows as $row) {
+            $id = (int) ($row['source_product_id'] ?? 0);
+            if ($id <= 0 || (isset($row['is_active']) && !$row['is_active'])
+                || (isset($row['source_status']) && $row['source_status'] !== 'publish')) { continue; }
+            $type = $row['product_type'] ?? 'simple';
+            if ($type === 'variation') { $children[] = $row; }
+            elseif (in_array($type, array('simple', 'variable'), true)) { $parents[$id] = $row; }
+        }
+        foreach ($children as $row) {
+            $pid = (int) ($row['parent_product_id'] ?? 0);
+            if (!isset($parents[$pid]) || ($parents[$pid]['product_type'] ?? '') !== 'variable') { continue; }
+            $id = (int) $row['source_product_id'];
+            $found = false;
+            foreach (($parents[$pid]['variations'] ?? array()) as $v) {
+                if ((int) ($v['variation_id'] ?? 0) === $id) { $found = true; break; }
+            }
+            if (!$found) { $row['variation_id'] = $id; $parents[$pid]['variations'][] = $row; }
+        }
+        return array_values($parents);
+    }
+
+    private static function owns_catalog_lock(string $token): bool {
+        $lock = get_option('hci_catalog_fetch_lock', array());
+        return ($lock['token'] ?? '') === $token && ($lock['expires'] ?? 0) > time();
+    }
+
+    private static function release_catalog_lock(array $lock): void {
+        // Compare-and-delete: a timed-out worker must never release a newer lease.
+        global $wpdb;
+        if (isset($wpdb->options)) {
+            $wpdb->query($wpdb->prepare("DELETE FROM {$wpdb->options} WHERE option_name = %s AND option_value = %s", 'hci_catalog_fetch_lock', maybe_serialize($lock)));
+            wp_cache_delete('hci_catalog_fetch_lock', 'options');
+        } elseif (self::owns_catalog_lock($lock['token'])) {
+            delete_option('hci_catalog_fetch_lock'); // isolated test harness has in-memory options
+        }
+    }
+
+    /** Bounded fetch: staging is never used as the complete catalog. Call again to resume. */
     public static function get_all_products(bool $force_refresh = false): array {
         $unavailable = self::unavailable();
-        if ($unavailable !== null) {
-            return array_merge(array('success' => false, 'items' => array()), $unavailable);
-        }
-        if (!$force_refresh) {
-            $cached = get_transient(self::PRODUCTS_CACHE_TRANSIENT);
-            if (is_array($cached)) {
-                return array('success' => true, 'items' => $cached, 'from_cache' => true);
-            }
-        }
-
-        $api_url = HCI_Connection::url();
-        $api_key = HCI_Connection::key();
-
-        // اگر تلاش قبلی به‌خاطر Rate Limit ناقص مانده، از همان صفحه ادامه
-        // می‌دهیم (نه از صفر) تا محصولاتی که قبلاً موفق واکشی شده بودند دور
-        // ریخته نشوند.
+        if ($unavailable !== null) { return array_merge(array('success' => false, 'items' => array()), $unavailable); }
+        $cached = get_transient(self::PRODUCTS_CACHE_TRANSIENT);
+        $origin = hash('sha256', HCI_Connection::url() . '|' . HCI_Connection::key());
+        $cache_origin = get_transient('hci_catalog_cache_origin');
+        if ($cache_origin !== false && $cache_origin !== $origin) { $cached = false; }
         $partial = get_transient(self::PARTIAL_STATE_TRANSIENT);
-        if (is_array($partial) && isset($partial['items'], $partial['next_page'])) {
-            $items = $partial['items'];
-            $page = (int) $partial['next_page'];
-            $total_pages = (int) ($partial['total_pages'] ?? $page);
-            $total_count = $partial['total_count'] ?? null;
-        } else {
-            $items = array();
-            $page = 1;
-            $total_pages = 1;
-            $total_count = null;
+        if (!$force_refresh && is_array($cached)) {
+            return array('success' => true, 'items' => $cached, 'from_cache' => true, 'in_progress' => is_array($partial) && !empty($partial['in_progress']));
         }
-
-        while ($page <= $total_pages && $page <= self::MAX_PAGES) {
-            $result = self::fetch_products_page_with_retry($api_url, $api_key, $page);
-
-            if (!$result['success']) {
-                if (!empty($result['rate_limited'])) {
-                    set_transient(self::PARTIAL_STATE_TRANSIENT, array(
-                        'items' => $items,
-                        'next_page' => $page,
-                        'total_pages' => $total_pages,
-                        'total_count' => $total_count,
-                    ), self::PARTIAL_STATE_TTL);
-
-                    return array(
-                        'success' => false,
-                        'items' => $items,
-                        'partial' => true,
-                        'total_pages' => $total_pages,
-                        'total_count' => $total_count,
-                        'message' => sprintf(
-                            '%s محصول%s دریافت شد، اما هی‌مد موقتاً تعداد درخواست‌ها را محدود کرد. چند دقیقه بعد دوباره روی «دریافت دوباره از هی‌مد» بزنید تا از همین‌جا ادامه یابد.',
-                            number_format(count($items)),
-                            $total_count !== null ? ' از مجموع ' . number_format((int) $total_count) : ''
-                        ),
-                    );
+        $token = wp_generate_uuid4();
+        $lock = array('token' => $token, 'expires' => time() + 120);
+        if (!add_option('hci_catalog_fetch_lock', $lock, '', false)) {
+            $old = get_option('hci_catalog_fetch_lock', array());
+            if (!empty($old['expires']) && $old['expires'] < time()) { self::release_catalog_lock($old); }
+            if (!add_option('hci_catalog_fetch_lock', $lock, '', false)) {
+                return array('success' => false, 'items' => is_array($cached) ? $cached : array(), 'in_progress' => true, 'message' => 'دریافت فهرست در حال انجام است. کمی صبر کنید.');
+            }
+        }
+        try {
+            if (is_array($cached)) { set_transient(self::PRODUCTS_CACHE_TRANSIENT, $cached, self::PRODUCTS_CACHE_TTL); }
+            $partial = get_transient(self::PARTIAL_STATE_TRANSIENT);
+            if (!is_array($partial) || ($partial['origin'] ?? '') !== $origin) {
+                $partial = array('origin' => $origin, 'items' => array(), 'next_page' => 1, 'seen' => array(), 'total_count' => null, 'total_pages' => null);
+            }
+            $started = microtime(true);
+            for ($batch = 0; $batch < 3; $batch++) {
+                $memory_limit = function_exists('wp_convert_hr_to_bytes') ? wp_convert_hr_to_bytes(ini_get('memory_limit')) : 0;
+                if ($memory_limit > 0 && memory_get_usage(true) > $memory_limit * 0.65) {
+                    $partial['in_progress'] = false;
+                    set_transient(self::PARTIAL_STATE_TRANSIENT, $partial, self::PARTIAL_STATE_TTL);
+                    return array('success' => false, 'items' => array(), 'message' => 'فضای پردازش فهرست کافی نیست. با پشتیبانی هی‌مد تماس بگیرید.');
                 }
-
-                // شکست غیر از Rate Limit (مثلاً خطای شبکه/Auth): پیشرفت جزئی
-                // را هم نگه می‌داریم تا کاربر همه‌چیز را از دست ندهد، اما
-                // success=false را صادق گزارش می‌کنیم.
-                set_transient(self::PARTIAL_STATE_TRANSIENT, array(
-                    'items' => $items,
-                    'next_page' => $page,
-                    'total_pages' => $total_pages,
-                    'total_count' => $total_count,
-                ), self::PARTIAL_STATE_TTL);
-
-                return array('success' => false, 'items' => $items, 'partial' => !empty($items), 'message' => $result['message']);
-            }
-
-            $page_items = is_array($result['data']) ? $result['data'] : array();
-            $items = array_merge($items, $page_items);
-            $total_pages = (int) ($result['pagination']['total_pages'] ?? $page);
-            $total_count = $result['pagination']['total'] ?? $total_count;
-            $page++;
-
-            if (empty($page_items)) {
-                break;
-            }
-
-            if ($page <= $total_pages && $page <= self::MAX_PAGES) {
+                $page = (int) $partial['next_page'];
+                $result = self::fetch_products_page_with_retry(HCI_Connection::url(), HCI_Connection::key(), $page);
+                if (!$result['success']) {
+                    $partial['in_progress'] = false;
+                    set_transient(self::PARTIAL_STATE_TRANSIENT, $partial, self::PARTIAL_STATE_TTL);
+                    return array('success' => false, 'items' => $partial['items'], 'partial' => true,
+                        'blocked' => !empty($result['blocked']), 'message' => !empty($result['rate_limited'])
+                            ? count($partial['items']) . ' ردیف دریافت شد. تعداد درخواست‌ها محدود شده؛ چند دقیقه بعد دوباره ادامه دهید.'
+                            : 'دریافت فهرست انجام نشد. دوباره ادامه دهید.');
+                }
+                $p = $result['pagination'] ?? array();
+                $rows = $result['data'];
+                $valid = is_array($rows) && isset($p['total'], $p['total_pages']) && is_numeric($p['total']) && is_numeric($p['total_pages']);
+                $total = (int) ($p['total'] ?? -1); $pages = (int) ($p['total_pages'] ?? -1);
+                $valid = $valid && $total >= 0 && $pages >= 0 && ($total === 0 ? $pages === 0 : $pages > 0)
+                    && (!isset($p['page']) || (int) $p['page'] === $page)
+                    && ($partial['total_count'] === null || $partial['total_count'] === $total)
+                    && ($partial['total_pages'] === null || $partial['total_pages'] === $pages)
+                    && ($total === 0 || count($rows) > 0) && count($rows) <= 100;
+                if (isset($p['per_page'])) {
+                    $size = (int) $p['per_page'];
+                    $valid = $valid && $size > 0 && $size <= 100 && $pages === ($total ? (int) ceil($total / max(1, $size)) : 0)
+                        && count($rows) === ($page < $pages ? $size : ($total ? $total - ($pages - 1) * $size : 0));
+                }
+                foreach ((array) $rows as $row) {
+                    $id = is_array($row) ? (int) ($row['source_product_id'] ?? 0) : 0;
+                    if ($id <= 0 || isset($partial['seen'][$id])) { $valid = false; break; }
+                    $partial['seen'][$id] = true;
+                }
+                if (!$valid) {
+                    delete_transient(self::PARTIAL_STATE_TRANSIENT);
+                    return array('success' => false, 'items' => is_array($cached) ? $cached : array(), 'message' => 'فهرست دریافتی کامل و هماهنگ نبود. دریافت دوباره را از ابتدا انجام دهید.');
+                }
+                $partial['total_count'] = $total; $partial['total_pages'] = $pages;
+                $partial['items'] = array_merge($partial['items'], $rows);
+                $partial['next_page'] = $page + 1;
+                if (!self::owns_catalog_lock($token)) { return array('success' => false, 'items' => array(), 'message' => 'دریافت دیگری شروع شده است. دوباره ادامه دهید.'); }
+                if ($page >= $pages) {
+                    if (count($partial['items']) !== $total) {
+                        delete_transient(self::PARTIAL_STATE_TRANSIENT);
+                        return array('success' => false, 'items' => array(), 'message' => 'تعداد محصولات دریافتی کامل نیست. دوباره دریافت کنید.');
+                    }
+                    set_transient(self::PRODUCTS_CACHE_TRANSIENT, $partial['items'], self::PRODUCTS_CACHE_TTL);
+                    set_transient('hci_catalog_cache_origin', $origin, self::PRODUCTS_CACHE_TTL);
+                    delete_transient(self::PARTIAL_STATE_TRANSIENT);
+                    return array('success' => true, 'items' => $partial['items'], 'total_count' => $total,
+                        'count' => count(self::catalog_items($partial['items'])), 'from_cache' => false);
+                }
+                // Persist every page; a crash retries at most this page, never publishes it early.
+                $partial['in_progress'] = true;
+                set_transient(self::PARTIAL_STATE_TRANSIENT, $partial, self::PARTIAL_STATE_TTL);
+                $memory_limit = function_exists('wp_convert_hr_to_bytes') ? wp_convert_hr_to_bytes(ini_get('memory_limit')) : 0;
+                if ($memory_limit > 0 && memory_get_usage(true) > $memory_limit * 0.65) {
+                    $partial['in_progress'] = false;
+                    set_transient(self::PARTIAL_STATE_TRANSIENT, $partial, self::PARTIAL_STATE_TTL);
+                    return array('success' => false, 'items' => array(), 'message' => 'فضای پردازش فهرست کافی نیست. با پشتیبانی هی‌مد تماس بگیرید.');
+                }
+                if (microtime(true) - $started >= 8) { break; }
                 usleep(self::$page_delay_us);
             }
-        }
-
-        delete_transient(self::PARTIAL_STATE_TRANSIENT);
-        set_transient(self::PRODUCTS_CACHE_TRANSIENT, $items, self::PRODUCTS_CACHE_TTL);
-        return array('success' => true, 'items' => $items, 'total_count' => $total_count, 'from_cache' => false);
+            return array('success' => false, 'items' => is_array($cached) ? $cached : array(), 'in_progress' => true, 'message' => 'فهرست هی‌مد در حال دریافت است. دریافت را ادامه دهید.');
+        } finally { self::release_catalog_lock($lock); }
     }
 
     public static function clear_products_cache(): void {
         delete_transient(self::PRODUCTS_CACHE_TRANSIENT);
+        delete_transient('hci_catalog_cache_origin');
     }
 
     /**
@@ -135,6 +188,7 @@ final class HCI_Source_Client {
      * می‌شوند — چون این یک ریست کامل و آگاهانه است، نه ادامه یک واکشی قبلی.
      */
     public static function clear_all_cache(): int {
+        delete_transient('hci_catalog_cache_origin');
         $cleared = 0;
         if (get_transient(self::PRODUCTS_CACHE_TRANSIENT) !== false) {
             delete_transient(self::PRODUCTS_CACHE_TRANSIENT);
@@ -185,6 +239,9 @@ final class HCI_Source_Client {
                 );
             }
 
+            if (!is_array($result['data']) || !isset($result['pagination']['total_pages'])) {
+                return array('success' => false, 'items' => array(), 'message' => 'پاسخ تغییرات کامل نیست. دوباره تلاش کنید.');
+            }
             $page_items = is_array($result['data']) ? $result['data'] : array();
             $items = array_merge($items, $page_items);
             $total_pages = (int) ($result['pagination']['total_pages'] ?? $page);
@@ -198,6 +255,9 @@ final class HCI_Source_Client {
             }
         }
 
+        if ($page <= $total_pages) {
+            return array('success' => false, 'items' => array(), 'message' => 'تغییرات کامل دریافت نشد. بررسی کامل محصولات را انجام دهید.');
+        }
         return array('success' => true, 'items' => $items);
     }
 
@@ -293,7 +353,9 @@ final class HCI_Source_Client {
             'per_page' => 100,
             'include_inactive' => 'false',
         ));
-        return self::request_json_with_retry($url, $api_key, 15);
+        $memory_limit = function_exists('wp_convert_hr_to_bytes') ? wp_convert_hr_to_bytes(ini_get('memory_limit')) : 0;
+        $response_limit = $memory_limit > 0 ? max(262144, min(8388608, (int) (($memory_limit - memory_get_usage(true)) / 10))) : 8388608;
+        return self::request_json_with_retry($url, $api_key, 8, $response_limit);
     }
 
     /**
@@ -336,13 +398,13 @@ final class HCI_Source_Client {
         return null;
     }
 
-    private static function request_json_with_retry(string $url, string $api_key, int $timeout): array {
-        $result = self::request_json($url, $api_key, $timeout);
+    private static function request_json_with_retry(string $url, string $api_key, int $timeout, int $response_limit = 0): array {
+        $result = self::request_json($url, $api_key, $timeout, $response_limit);
 
         // کلید نامعتبر (مثلاً بعد از صدور دوباره در مبدا): یک‌بار فعال‌سازی خودکار و تکرار همان درخواست.
         if (!$result['success'] && in_array($result['code'] ?? '', array('hmw_api_invalid_key', 'hmw_api_missing_key'), true)
             && HCI_Connection::allow_reactivation() && HCI_Connection::activate()['success']) {
-            $result = self::request_json($url, HCI_Connection::key(), $timeout);
+            $result = self::request_json($url, HCI_Connection::key(), $timeout, $response_limit);
         }
 
         if (($result['status'] ?? null) !== 429) {
@@ -350,16 +412,17 @@ final class HCI_Source_Client {
         }
 
         sleep(self::$rate_limit_retry_delay_s);
-        $retry = self::request_json($url, $api_key, $timeout);
+        $retry = self::request_json($url, $api_key, $timeout, $response_limit);
         if (($retry['status'] ?? null) === 429) {
             $retry['rate_limited'] = true;
         }
         return $retry;
     }
 
-    private static function request_json(string $url, string $api_key, int $timeout): array {
+    private static function request_json(string $url, string $api_key, int $timeout, int $response_limit = 0): array {
         $response = wp_remote_get($url, array(
             'timeout' => $timeout,
+            'limit_response_size' => $response_limit > 0 ? $response_limit : null,
             'headers' => array(
                 'Authorization' => 'Bearer ' . $api_key,
                 'Accept' => 'application/json',
@@ -396,7 +459,7 @@ final class HCI_Source_Client {
 
         return array(
             'success' => true,
-            'data' => $json['data'] ?? array(),
+            'data' => $json['data'] ?? null,
             'pagination' => $json['pagination'] ?? array(),
             'missing' => $json['missing'] ?? array(),
             'status' => $status,

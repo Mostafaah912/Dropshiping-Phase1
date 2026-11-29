@@ -1,0 +1,13 @@
+{
+  "preferredVersions": {
+    "php": "8.3",
+    "wp": "6.5.13"
+  },
+  "login": true,
+  "steps": [
+    {
+      "step": "runPHP",
+      "code": "<?php require '/wordpress/wp-load.php'; update_option('blogname', 'HCI isolated catalog test'); update_option('active_plugins', array('woocommerce/woocommerce.php', 'heymode-client-importer/heymode-client-importer.php'));"
+    }
+  ]
+}

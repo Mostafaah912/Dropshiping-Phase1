@@ -303,7 +303,7 @@ test_assert(count($q) === 1 && $q[0]['timestamp'] <= time() + 31, 'بعد از �
 $src_sync = (string) file_get_contents(HCI_REPO_ROOT . '/includes/class-hci-sync.php');
 test_assert(preg_match('/if \(\$success && class_exists\(\'HCI_Report\'\)\) \{\s*HCI_Report::after_sync\(\);/', $src_sync) === 1, 'در پایان هر بروزرسانی موفق (روزانه و دستی، هر دو از finish) فراخوانی می‌شود');
 $w = rc_reset();
-$GLOBALS['__stub_http_response_queue'] = array(array('response' => array('code' => 200, 'message' => 'OK'), 'body' => json_encode(array('success' => true, 'data' => array(), 'pagination' => array('has_more' => false, 'next_cursor' => null)))));
+$GLOBALS['__stub_http_response_queue'] = array(array('response' => array('code' => 200, 'message' => 'OK'), 'body' => json_encode(array('success' => true, 'data' => array(), 'pagination' => array('total_pages' => 0, 'total' => 0)))));
 $GLOBALS['__stub_auto_health'] = true;
 HCI_Sync::run_daily_sync(true);
 test_assert(count(array_filter($GLOBALS['__fake_as_single_actions'], static fn (array $a): bool => $a['hook'] === HCI_Report::HOOK)) === 1, 'بروزرسانی دستی واقعی هم ارسال گزارش را زمان‌بندی کرد');

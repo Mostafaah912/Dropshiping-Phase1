@@ -1,0 +1,8 @@
+{
+  "path": "dist/heymode-client-importer-0.15.1.zip",
+  "install_directory": "heymode-client-importer",
+  "version": "0.15.1",
+  "sha256": "a2261732e07e71a7ad874a03c2197cff276bf912c63ba5d1bce3aeb40e1e621b",
+  "entries": 34,
+  "all_files_match_workspace": true
+}

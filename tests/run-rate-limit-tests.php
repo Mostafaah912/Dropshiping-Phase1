@@ -72,7 +72,7 @@ delete_transient('hci_products_partial_state');
 $GLOBALS['__test_last_requested_urls'] = array();
 
 $GLOBALS['__stub_http_response_queue'] = array(
-    hci_rl_products_response(array(array('source_product_id' => 10), array('source_product_id' => 11)), 3, 6),
+    hci_rl_products_response(array(array('source_product_id' => 10), array('source_product_id' => 11)), 3, 4),
     hci_rl_429_response(), // صفحه ۲: تلاش اول
     hci_rl_429_response(), // صفحه ۲: بعد از Retry هم بازهم ۴۲۹
 );
@@ -97,8 +97,8 @@ test_assert(is_array($partialState) && count($partialState['items']) === 2, 'ح�
 // حالا کاربر دوباره دکمه را می‌زند: باید از صفحه ۲ ادامه یابد، نه از صفحه ۱
 $GLOBALS['__test_last_requested_urls'] = array();
 $GLOBALS['__stub_http_response_queue'] = array(
-    hci_rl_products_response(array(array('source_product_id' => 12)), 3, 6), // صفحه ۲ این‌بار موفق
-    hci_rl_products_response(array(array('source_product_id' => 13)), 3, 6), // صفحه ۳
+    hci_rl_products_response(array(array('source_product_id' => 12)), 3, 4), // صفحه ۲ این‌بار موفق
+    hci_rl_products_response(array(array('source_product_id' => 13)), 3, 4), // صفحه ۳
 );
 
 $result3 = HCI_Source_Client::get_all_products(false); // دکمه دوباره را بدون force هم می‌زنیم؛ باید resume شود

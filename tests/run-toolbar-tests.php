@@ -27,8 +27,8 @@ $text = preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(preg_replace('
 
 test_section('چیدمان نوار: کارت سفید، فیلدهای برچسب‌دار، آیکون‌ها');
 test_assert(strpos($html, 'class="hci-panel hci-toolbar"') !== false && strpos($html, 'class="hci-filters"') !== false, 'نوار بالا یک کارت (hci-panel) است');
-test_assert(preg_match('#<span class="hci-input-icon"><svg[^>]*aria-hidden="true".*?</svg><input type="search" id="hci-search" name="s"[^>]*placeholder="جستجو در نام محصول"#su', $html) === 1, 'جستجو: فیلد با آیکون ذره‌بین و راهنمای «جستجو در نام محصول»');
-foreach (array('hci-search' => 'جستجو در نام محصول', 'hci-category' => 'دسته‌ها', 'hci-stock' => 'وضعیت انبار', 'hci-sort' => 'ترتیب') as $id => $label) {
+test_assert(preg_match('#<span class="hci-input-icon"><svg[^>]*aria-hidden="true".*?</svg><input type="search" id="hci-search" name="s"[^>]*placeholder="جستجو در نام، کد یا رنگ محصول"#su', $html) === 1, 'جستجو: فیلد با آیکون ذره‌بین و راهنمای «جستجو در نام، کد یا رنگ محصول»');
+foreach (array('hci-search' => 'جستجو در نام، کد یا رنگ محصول', 'hci-category' => 'دسته‌ها', 'hci-stock' => 'وضعیت انبار', 'hci-sort' => 'ترتیب') as $id => $label) {
     test_assert(preg_match('#<label for="' . $id . '"[^>]*>' . preg_quote($label, '#') . '</label>#u', $html) === 1, "فیلد «{$label}» برچسب دارد");
 }
 test_assert(substr_count($html, 'class="hci-select"') === 3 && substr_count($html, 'expand_more') + substr_count($html, 'viewBox') > 3, 'سه لیست انتخابی هرکدام با فلش (زمینه‌ی پر مثل سایر فیلدها)');

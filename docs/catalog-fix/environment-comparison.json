@@ -1,0 +1,67 @@
+{
+  "native": {
+    "wordpress": "6.5.13",
+    "woocommerce": "9.0.2",
+    "php": "8.4.15",
+    "sqlite_dropin": "1.8.0",
+    "base_login_status": 200,
+    "base_login_seconds": 0.877781,
+    "woocommerce_only_login_status": 200,
+    "woocommerce_only_login_seconds": 1.532984
+  },
+  "previous_client": {
+    "version": "0.15.0",
+    "commit": "2061536",
+    "grid_http_status": 200,
+    "grid_ms": 20844,
+    "burgundy_ids": [
+      101,
+      104
+    ],
+    "unfiltered_count": 3000
+  },
+  "shared_environment_error": {
+    "message": "Unknown create type: UNIQUE INDEX.",
+    "query": "CREATE UNIQUE INDEX hci_source_variation ON wp_hci_product_map (source_product_id, variation_key)",
+    "stage": "plugins_loaded -> HCI_DB::ensure_schema -> run_pending_migrations -> migrate_unique_key",
+    "db_class_unchanged": true,
+    "db_class_sha256": "04399f304aaece8708fe4018e6e69a867960cb40e7255bf7f89bd446640a086a"
+  },
+  "earlier_playground_attempts": {
+    "cli": [
+      "3.1.58",
+      "2.0.0"
+    ],
+    "wordpress": [
+      "7.1.3",
+      "6.5.13"
+    ],
+    "woocommerce": [
+      "11.3.1",
+      "9.0.2"
+    ],
+    "php": "8.3",
+    "observed_error": "TimeoutError: Navigation timeout of 30000 ms exceeded (also retried at 90000 ms)",
+    "scope": "initial admin navigation; native runtime used for controlled comparison; complete underlying WASM stall cause not proven"
+  },
+  "fixed_client": {
+    "version": "0.15.1",
+    "grid_http_status": 200,
+    "raw_rows": 3856,
+    "eligible_unique": 3100,
+    "burgundy_ids": [
+      101,
+      102,
+      103,
+      104,
+      106
+    ],
+    "mascara_burgundy_ids": [
+      101,
+      102,
+      103
+    ],
+    "stock_filtered_count": 1550,
+    "browser_qa": "PASS"
+  }
+}

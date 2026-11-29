@@ -254,5 +254,28 @@
         initTypedConfirm();
         initSyncButton();
     }
+    function continueCatalog() {
+        var status = document.querySelector('.hci-catalog-progress');
+        if (!status) { return; }
+        var button = byId('hci-refresh-btn');
+        if (button) { button.disabled = true; button.textContent = 'در حال دریافت…'; }
+        var body = new URLSearchParams({action: 'hci_refresh_catalog', _ajax_nonce: status.dataset.nonce});
+        fetch(typeof ajaxurl === 'string' ? ajaxurl : 'admin-ajax.php', {
+            method: 'POST', credentials: 'same-origin', body: body
+        }).then(function (response) { if (!response.ok) { throw new Error('request'); } return response.json(); })
+        .then(function (response) {
+            if (!response.success) { throw new Error('request'); }
+            if (response.data.in_progress) { setTimeout(continueCatalog, 800); return; }
+            var url = new URL(location.href);
+            url.searchParams.set('hci_notice', 'cache_refreshed');
+            location.replace(url.toString());
+        }).catch(function () {
+            status.setAttribute('role', 'alert');
+            status.querySelector('p').textContent = 'دریافت ادامه پیدا نکرد. اگر فهرست قبلی موجود باشد، همان نمایش داده می‌شود. برای ادامه دوباره تلاش کنید.';
+            if (button) { button.disabled = false; button.textContent = 'ادامهٔ دریافت از هی‌مد'; }
+        });
+    }
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', continueCatalog); } else { continueCatalog(); }
+
     if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); } else { init(); }
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -37,6 +37,11 @@ function wp_generate_uuid4(): string {
     return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($d), 4));
 }
 
+function add_option(string $name, $value = '', $deprecated = '', $autoload = null): bool {
+    if (array_key_exists($name, $GLOBALS['__test_options'])) { return false; }
+    $GLOBALS['__test_options'][$name] = $value; return true;
+}
+
 function get_option(string $name, $default = false) {
     return $GLOBALS['__test_options'][$name] ?? $default;
 }

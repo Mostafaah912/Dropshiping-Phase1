@@ -1,0 +1,54 @@
+  [PASS] 31 pages: complete catalog contains 3100 rows
+  [PASS] eligible page-31 product survives fetch
+  [PASS] page-31 product is searchable in full catalog
+  [PASS] burgundy finds all four parents including variation-only and Arabic forms
+  [PASS] all words match related title/variation data
+  [PASS] variation SKU finds parent once
+  [PASS] parent SKU searchable
+  [PASS] diacritics, whitespace, ZWNJ and Arabic letters normalize
+  [PASS] 3000 raw rows: success notice counts 2244 unique parents
+  [PASS] unfiltered grid counts the same 2244 parents
+  [PASS] one call processes at most three catalog pages
+  [PASS] staging never replaces complete cache mid-fetch
+  [PASS] late continuation from another tab reuses completed job without starting a new refresh
+  [PASS] exactly 30 pages is complete
+  [PASS] valid empty catalog is complete
+  [PASS] repeat: never claims complete success
+  [PASS] repeat: complete cache remains unchanged
+  [PASS] incomplete: never claims complete success
+  [PASS] incomplete: complete cache remains unchanged
+  [PASS] ambiguous: never claims complete success
+  [PASS] ambiguous: complete cache remains unchanged
+  [PASS] changing: never claims complete success
+  [PASS] changing: complete cache remains unchanged
+  [PASS] timeout: never claims complete success
+  [PASS] timeout: complete cache remains unchanged
+  [PASS] timeout checkpoints next page 2
+  [PASS] timeout retry resumes to validated completion
+  [PASS] concurrent worker cannot fetch or overwrite
+  [PASS] superseded worker cannot publish
+  [PASS] old worker does not release new lock
+  [PASS] exact title ranks first by default
+  [PASS] explicit sort overrides relevance
+  [PASS] unrelated sibling variations do not combine search words
+  [PASS] unrelated query returns no matches
+  [PASS] imported filter applied after full-catalog search
+  [PASS] dedup, inactive, draft and unsupported types; out-of-stock parent remains
+  [PASS] standalone variation attaches to variable parent without extra card
+  [PASS] page 2 count is full filtered total, not 48
+  [PASS] page 2 renders exactly parent IDs 49..96
+  [PASS] category count excludes variations
+  [PASS] out-of-stock filter count is correct
+  [PASS] empty rendered search count is zero
+COUNT_FIXTURE raw_rows=3000 eligible_unique=2244 standalone_variations=756 notice=2244 unfiltered_results=2244 category_results=1122 stock_results=1122 page2_cards=48 empty_results=0
+  [PASS] refresh failure shows old list with no success
+  [PASS] incomplete Delta is a failure rather than silent success
+  [PASS] incomplete Delta cannot advance cursor
+  [PASS] sync does not reintroduce source-full-sync waiting
+  [PASS] upstream eligible IDs 1..3100 all survive snapshot
+  [PASS] snapshot contains 3100 parents plus 372 variation rows
+  [PASS] all 3472 REST rows reach client beyond 30 pages
+  [PASS] card IDs equal eligible upstream and snapshot parent IDs exactly
+CHECKPOINTS: upstream_parents=3100 snapshot_rows=3472 client_rows=3472 cards=3100 variations=372
+PASS: 50
+FAIL: 0

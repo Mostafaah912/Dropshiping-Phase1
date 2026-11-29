@@ -1,0 +1,1 @@
+COUNT_FIXTURE raw_rows=3000 eligible_unique=2244 standalone_variations=756 notice=2244 unfiltered_results=2244 category_results=1122 stock_results=1122 page2_cards=48 empty_results=0

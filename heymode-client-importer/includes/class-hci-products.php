@@ -9,6 +9,8 @@ final class HCI_Products {
     public const SELECTION_TTL = 30 * MINUTE_IN_SECONDS;
 
     public static function init(): void {
+        HCI_Source_Client::migrate_catalog_cache();
+        add_action('wp_ajax_hci_refresh_catalog', array(__CLASS__, 'ajax_refresh_catalog'));
         add_action('admin_menu', array(__CLASS__, 'admin_menu'), 20);
         add_action('admin_post_hci_next_step', array(__CLASS__, 'handle_next_step'));
         add_action('admin_post_hci_refresh_products', array(__CLASS__, 'handle_refresh_products'));
@@ -40,27 +42,29 @@ final class HCI_Products {
 
         $notice = isset($_GET['hci_notice']) ? sanitize_key(wp_unslash($_GET['hci_notice'])) : '';
 
-        $fetch = HCI_Source_Client::get_all_products();
+        $refresh_result = $notice === 'cache_refreshed' ? get_transient('hci_refresh_result_' . get_current_user_id()) : false;
+        if ($notice === 'cache_refreshed') { delete_transient('hci_refresh_result_' . get_current_user_id()); }
+        $failed_refresh = is_array($refresh_result) && empty($refresh_result['success']) && empty($refresh_result['in_progress']);
+        $fetch = $failed_refresh && get_transient('hci_products_cache') === false
+            ? array('success' => false, 'items' => array()) : HCI_Source_Client::get_all_products();
         if (!$fetch['success']) {
             self::render_shell_start();
-            $why = !empty($fetch['blocked']) ? HCI_Connection::blocked_message() : (!HCI_Connection::is_configured() ? HCI_Connection::unavailable_message() : 'دریافت محصولات از هی‌مد انجام نشد. چند دقیقه بعد دوباره امتحان کنید؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.');
-            echo '<div class="notice notice-error"><p>' . esc_html($why) . '</p></div>';
+            if (!empty($fetch['in_progress'])) { self::render_catalog_progress(); }
+            else {
+                $why = !empty($fetch['blocked']) ? HCI_Connection::blocked_message() : (!HCI_Connection::is_configured() ? HCI_Connection::unavailable_message() : 'دریافت فهرست انجام نشد. دوباره دریافت کنید.');
+                echo '<div class="notice notice-error" role="alert"><p>' . esc_html($why) . '</p></div>';
+            }
             self::render_refresh_button();
             self::render_shell_end();
             return;
         }
-
-        // فقط واحدهای مستقل قابل‌فروش (simple/variable)؛ ردیف‌های تک‌تک Variation
-        // به‌صورت جدا کارت نمی‌گیرند — داخل کارت والد variable خودشان نمایش داده می‌شوند.
-        $items = array_values(array_filter($fetch['items'], static function (array $item): bool {
-            return ($item['product_type'] ?? '') !== 'variation';
-        }));
+        $items = HCI_Source_Client::catalog_items($fetch['items']);
 
         $search = isset($_GET['s']) ? sanitize_text_field(wp_unslash($_GET['s'])) : '';
         $category_id = isset($_GET['category']) ? (int) $_GET['category'] : 0;
         $stock = isset($_GET['stock']) ? sanitize_key(wp_unslash($_GET['stock'])) : '';
         $only_not_imported = !empty($_GET['only_not_imported']);
-        $sort = isset($_GET['sort']) ? sanitize_key(wp_unslash($_GET['sort'])) : 'newest';
+        $sort = isset($_GET['sort']) ? sanitize_key(wp_unslash($_GET['sort'])) : '';
         $paged = isset($_GET['paged']) ? max(1, (int) $_GET['paged']) : 1;
 
         // «قفل‌شده» = واقعاً Import‌شده یا الان در صف/پردازش (نه هر رکورد با هر
@@ -75,7 +79,7 @@ final class HCI_Products {
         $tracked_ids = array_flip(HCI_DB::get_imported_source_ids());
 
         $filtered = self::filter_items($items, $search, $category_id, $stock, $only_not_imported, $locked_ids);
-        $sorted = self::sort_items($filtered, $sort);
+        $sorted = self::sort_items($filtered, $sort, $search, !empty($_GET['sort']));
 
         $total = count($sorted);
         $total_pages = max(1, (int) ceil($total / self::PER_PAGE));
@@ -86,23 +90,13 @@ final class HCI_Products {
 
         self::render_shell_start();
 
-        if ($notice === 'cache_refreshed') {
-            $refresh_result = get_transient('hci_refresh_result_' . get_current_user_id());
-            delete_transient('hci_refresh_result_' . get_current_user_id());
-
-            if (is_array($refresh_result) && !empty($refresh_result['partial'])) {
-                echo '<div class="notice notice-warning is-dismissible"><p>' . esc_html((string) $refresh_result['message']) . '</p></div>';
-            } elseif (is_array($refresh_result) && !empty($refresh_result['success'])) {
-                echo '<div class="notice notice-success is-dismissible"><p>'
-                    . sprintf('بروزرسانی کامل شد — %s محصول از هی‌مد دریافت شد.', esc_html(HCI_UI::number((int) $refresh_result['count'])))
-                    . '</p></div>';
-            } elseif (is_array($refresh_result)) {
-                echo '<div class="notice notice-error is-dismissible"><p>دریافت دوباره ناموفق بود. چند دقیقه بعد دوباره امتحان کنید؛ اگر تکرار شد با پشتیبانی هی‌مد تماس بگیرید.'
-                    . '</p></div>';
-            } else {
-                echo '<div class="notice notice-success is-dismissible"><p>فهرست محصولات از هی‌مد دوباره دریافت شد.</p></div>';
-            }
+        if (is_array($refresh_result) && !empty($refresh_result['success'])) {
+            echo '<div class="notice notice-success is-dismissible" role="status"><p>'
+                . esc_html('فهرست هی‌مد به‌روز شد. ' . HCI_UI::number(count($items)) . ' محصول در دسترس است.') . '</p></div>';
+        } elseif (is_array($refresh_result) && empty($refresh_result['in_progress'])) {
+            echo '<div class="notice notice-error is-dismissible" role="alert"><p>دریافت دوباره انجام نشد. فهرست قبلی نمایش داده می‌شود. برای ادامه دوباره تلاش کنید.</p></div>';
         }
+        if (!empty($fetch['in_progress']) || !empty($refresh_result['in_progress'])) { self::render_catalog_progress(); }
 
         self::render_filter_bar($search, $category_id, $stock, $only_not_imported, $sort, $categories);
 
@@ -154,9 +148,55 @@ final class HCI_Products {
         self::render_shell_end();
     }
 
+    private static function normalize_search(string $text): string {
+        $text = strtr(mb_strtolower($text, 'UTF-8'), array('ي'=>'ی', 'ى'=>'ی', 'ك'=>'ک', "\u{200C}"=>' ', "\u{200D}"=>' ', "\u{00A0}"=>' '));
+        $text = preg_replace('/[\x{064B}-\x{065F}\x{0670}\x{0640}]/u', '', $text) ?? '';
+        return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+    }
+
+    /** All tokens belong to one parent, or that parent's data plus one variation. */
+    private static function matches_search(array $item, string $query): bool {
+        $query = self::normalize_search($query);
+        if ($query === '') { return true; }
+        $attributes = static function (array $attrs): string {
+            $parts = array();
+            foreach ($attrs as $attr) {
+                if (!is_array($attr)) { continue; }
+                $parts[] = (string) ($attr['name'] ?? '');
+                $parts[] = (string) ($attr['option'] ?? '');
+                foreach ((array) ($attr['options'] ?? array()) as $option) { if (is_scalar($option)) { $parts[] = (string) $option; } }
+            }
+            return implode(' ', $parts);
+        };
+        $base = ($item['name'] ?? '') . ' ' . ($item['sku'] ?? '') . ' ' . $attributes((array) ($item['attributes'] ?? array()));
+        $candidates = array($base);
+        foreach ((array) ($item['variations'] ?? array()) as $v) {
+            if (isset($v['is_active']) && !$v['is_active']) { continue; }
+            $candidates[] = $base . ' ' . ($v['name'] ?? '') . ' ' . ($v['sku'] ?? '') . ' ' . $attributes((array) ($v['attributes'] ?? array()));
+        }
+        $tokens = explode(' ', $query);
+        foreach ($candidates as $text) {
+            $text = self::normalize_search($text);
+            $matched = true;
+            foreach ($tokens as $token) { if (mb_strpos($text, $token) === false) { $matched = false; break; } }
+            if ($matched) { return true; }
+        }
+        return false;
+    }
+
+    private static function search_rank(array $item, string $query): int {
+        $q = self::normalize_search($query);
+        if ($q === '') { return 0; }
+        if (self::normalize_search((string) ($item['sku'] ?? '')) === $q) { return 3; }
+        foreach (($item['variations'] ?? array()) as $v) {
+            if (self::normalize_search((string) ($v['sku'] ?? '')) === $q) { return 3; }
+        }
+        return self::normalize_search((string) ($item['name'] ?? '')) === $q ? 2 : 0;
+    }
+
     private static function filter_items(array $items, string $search, int $category_id, string $stock, bool $only_not_imported, array $imported_ids): array {
         return array_values(array_filter($items, static function (array $item) use ($search, $category_id, $stock, $only_not_imported, $imported_ids): bool {
-            if ($search !== '' && mb_stripos((string) ($item['name'] ?? ''), $search) === false) {
+            if (!self::matches_search($item, $search)) {
                 return false;
             }
             if ($category_id > 0) {
@@ -181,9 +221,13 @@ final class HCI_Products {
         }));
     }
 
-    private static function sort_items(array $items, string $sort): array {
+    private static function sort_items(array $items, string $sort, string $search = '', bool $explicit = false): array {
         $items = array_values($items);
-        usort($items, static function (array $a, array $b) use ($sort): int {
+        usort($items, static function (array $a, array $b) use ($sort, $search, $explicit): int {
+            if (!$explicit && $search !== '') {
+                $rank = self::search_rank($b, $search) <=> self::search_rank($a, $search);
+                if ($rank !== 0) { return $rank; }
+            }
             switch ($sort) {
                 case 'oldest':
                     return self::modified_ts($a) <=> self::modified_ts($b);
@@ -246,15 +290,15 @@ final class HCI_Products {
 
     /** نوار جستجو و فیلتر: کارت سفید، فیلدهای پر ۴۴ پیکسلی، روی موبایل فیلترها پشت دکمه‌ی «فیلترها». */
     private static function render_filter_bar(string $search, int $category_id, string $stock, bool $only_not_imported, string $sort, array $categories): void {
-        $active = ($category_id > 0 ? 1 : 0) + ($stock !== '' ? 1 : 0) + ($sort !== 'newest' ? 1 : 0) + ($only_not_imported ? 1 : 0);
+        $active = ($category_id > 0 ? 1 : 0) + ($stock !== '' ? 1 : 0) + ($sort !== '' && $sort !== 'newest' ? 1 : 0) + ($only_not_imported ? 1 : 0);
         ?>
         <section class="hci-panel hci-toolbar" aria-label="جستجو و فیلتر محصولات">
         <form method="get" class="hci-filters" id="hci-filter-form">
             <input type="hidden" name="page" value="heymode-client-importer-products">
             <div class="hci-filters__top">
                 <div class="hci-field hci-field--search">
-                    <label for="hci-search" class="screen-reader-text">جستجو در نام محصول</label>
-                    <span class="hci-input-icon"><?php echo HCI_UI::icon('search'); ?><input type="search" id="hci-search" name="s" value="<?php echo esc_attr($search); ?>" placeholder="جستجو در نام محصول" enterkeyhint="search" autocomplete="off"></span>
+                    <label for="hci-search" class="screen-reader-text">جستجو در نام، کد یا رنگ محصول</label>
+                    <span class="hci-input-icon"><?php echo HCI_UI::icon('search'); ?><input type="search" id="hci-search" name="s" value="<?php echo esc_attr($search); ?>" placeholder="جستجو در نام، کد یا رنگ محصول" enterkeyhint="search" autocomplete="off"></span>
                 </div>
                 <button type="button" class="hci-btn hci-filter-toggle" id="hci-filter-toggle" aria-expanded="false" aria-controls="hci-filter-sheet"><?php echo HCI_UI::icon('filter_list'); ?>فیلترها<?php if ($active > 0) : ?> <span class="hci-badge" aria-label="<?php echo esc_attr(HCI_UI::number($active) . ' فیلتر فعال'); ?>"><?php echo esc_html(HCI_UI::number($active)); ?></span><?php endif; ?></button>
             </div>
@@ -282,6 +326,7 @@ final class HCI_Products {
                     <div class="hci-field">
                         <label for="hci-sort">ترتیب</label>
                         <div class="hci-select"><select id="hci-sort" name="sort">
+                            <option value="" <?php selected($sort, ''); ?>>پیشنهادی</option>
                             <option value="newest" <?php selected($sort, 'newest'); ?>>جدیدترین</option>
                             <option value="oldest" <?php selected($sort, 'oldest'); ?>>قدیمی‌ترین</option>
                             <option value="cheapest" <?php selected($sort, 'cheapest'); ?>>ارزان‌ترین</option>
@@ -854,22 +899,33 @@ final class HCI_Products {
         wp_send_json_success(array('removed' => $id));
     }
 
+    private static function render_catalog_progress(): void {
+        echo '<div class="notice notice-info hci-catalog-progress" role="status" data-nonce="' . esc_attr(wp_create_nonce('hci_refresh_catalog')) . '"><p>فهرست هی‌مد در حال دریافت است. اگر صفحه را بستید، با دکمهٔ دریافت دوباره ادامه دهید.</p></div>';
+    }
+
+    public static function refresh_catalog(bool $continue = false): array {
+        // Another tab may have completed the shared job since our last request.
+        // A continuation must read that result instead of starting a new refresh.
+        $pending = get_transient('hci_products_partial_state') !== false || get_option('hci_catalog_fetch_lock', false) !== false;
+        $result = HCI_Source_Client::get_all_products(!$continue || $pending);
+        return array('success' => !empty($result['success']), 'in_progress' => !empty($result['in_progress']),
+            'count' => !empty($result['success']) ? count(HCI_Source_Client::catalog_items($result['items'])) : 0,
+            'message' => $result['message'] ?? '');
+    }
+
+    public static function ajax_refresh_catalog(): void {
+        self::guard();
+        check_ajax_referer('hci_refresh_catalog');
+        $result = self::refresh_catalog(true);
+        set_transient('hci_refresh_result_' . get_current_user_id(), $result, MINUTE_IN_SECONDS);
+        wp_send_json_success($result);
+    }
+
     public static function handle_refresh_products(): void {
         self::guard();
         check_admin_referer('hci_refresh_products');
-        HCI_Source_Client::clear_products_cache();
-        $result = HCI_Source_Client::get_all_products(true);
-        set_transient(
-            'hci_refresh_result_' . get_current_user_id(),
-            array(
-                'success' => !empty($result['success']),
-                'partial' => !empty($result['partial']),
-                'count' => count($result['items'] ?? array()),
-                'total_count' => $result['total_count'] ?? null,
-                'message' => $result['message'] ?? '',
-            ),
-            MINUTE_IN_SECONDS
-        );
+        $result = self::refresh_catalog();
+        set_transient('hci_refresh_result_' . get_current_user_id(), $result, MINUTE_IN_SECONDS);
         wp_safe_redirect(add_query_arg('hci_notice', 'cache_refreshed', admin_url('admin.php?page=heymode-client-importer-products')));
         exit;
     }
